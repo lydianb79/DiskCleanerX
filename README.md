@@ -31,6 +31,8 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | <img src="docs/screenshots/confirm.png" width="400" alt="Confirmation"> | **Nothing happens without confirmation.** You see exactly what will be removed. By default everything goes to the Trash, so it can be undone, and History can put items back. |
 | <img src="docs/screenshots/spacelens.png" width="400" alt="Space Lens"> | **Space Lens.** Find out where your disk space went: browse any folder sorted by size, and double-click to go deeper. Space Lens only reads and never deletes. |
 | <img src="docs/screenshots/menubar.png" width="220" alt="Menu bar"> | **Menu bar.** Free space at a glance, a warning (and an optional notification) when space runs low, and quick access to Scan and Space Lens. |
+| | **Uninstaller.** Pick an app to see it together with everything it created: caches, settings, saved state, logs, its data folder and big hidden folders such as LM Studio's AI models. Review the list, then move it all to the Trash in one step; you can put it back from History. Apps that are running can't be uninstalled, and Apple apps are never listed. |
+| | **In use right now.** If something can't be cleaned because an app is using it (for example `~/.lmstudio` while LM Studio runs), it isn't hidden: you see its size and a **Quit &lt;App&gt;** button. MacCleaner asks the app to quit normally, then scans again. |
 
 ### What it can clean
 
@@ -38,7 +40,7 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 |---|---|---|
 | App Caches | `~/Library/Caches/*` | yes, unless used in the last 24 h |
 | Log Files | `~/Library/Logs/*` | yes |
-| App Leftovers | saved state, web storage and support files of **uninstalled** apps | saved state and web storage only |
+| App Leftovers | saved state, web storage and support files of **uninstalled** apps, including plain-named folders like `Application Support/LM Studio` | saved state and web storage only |
 | Xcode Derived Data | `~/Library/Developer/Xcode/DerivedData/*` | yes, unless used recently |
 | Simulator Caches | `~/Library/Developer/CoreSimulator/Caches/*` | yes, unless used recently |
 | Device Support Files | `~/Library/Developer/Xcode/*OS DeviceSupport/*` | no |
@@ -47,6 +49,7 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | Trash | `~/.Trash` (needs Full Disk Access) | no |
 | Installer Files | `.dmg` / `.pkg` / `.xip` in Downloads | no |
 | **Your files – review only:** Old Downloads, Large Files, Duplicate Files | Downloads, Desktop, Documents, Movies, Music, Pictures | **never** |
+| **Hidden App & AI Data** (review only) | known big hidden folders: LM Studio and Ollama models, Hugging Face / PyTorch / Whisper caches, Android SDK & emulators, Maven, NuGet, Bun, CocoaPods, VS Code & Cursor extensions, pyenv, nvm, rustup, Conda. Each shows whether its app or tool is still installed | **never** |
 
 You can also add **Exclusions** in Settings: files or folders MacCleaner must never touch.
 
@@ -78,13 +81,15 @@ The Storage panel recalculates slowly. After a cleanup the System Data figure ma
 * **Nothing in use.** Files of running apps are skipped. So are Xcode data during a build, package caches while their tool runs, mounted disk images and unfinished downloads.
 * **Checked twice.** Every item is validated while scanning **and again right before removal**.
 * **Duplicates are compared by content (SHA-256).** The oldest copy is always kept and never listed. Software projects and build folders are never searched, because duplicates there are intentional.
-* **Leftovers are conservative.** If any installed app comes from the same vendor, the folder counts as still in use.
+* **Leftovers are conservative.** If any installed app comes from the same vendor, the folder counts as still in use. A plain-named folder (like `LM Studio`) only counts as a leftover if it has the typical structure of an app's data and no installed or running app has that name.
+* **Hidden folders only from a fixed list.** Only the listed folders can be removed, always as a whole and never their contents. They are never preselected, and they are skipped while their app or tool runs.
+* **The uninstaller is strict.** Files are only included if they carry the app's exact identifier, or a name no other installed app uses. The app bundle must be in Applications; Apple apps and MacCleaner itself are refused. Nothing is removed while the app runs, and everything goes to the Trash.
 * **Developer tools clean up after themselves.** MacCleaner runs the tool's own official command instead of deleting its files. Docker containers and volumes are never touched.
 * **Reversible by default.** Items are moved to the Trash, and your personal files always are. Every action is logged to `~/Library/Logs/MacCleaner/`.
 * **No root.** No administrator password and no privileged helper. MacCleaner runs with your normal user rights, so it cannot modify the system.
 * **Deliberately not included:** removing "language files" from apps (this breaks code signatures), iOS backups, Mail data and Time Machine snapshots.
 
-The safety rules are covered by 31 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
+The safety rules are covered by 43 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
 
 ## Install
 
@@ -111,7 +116,7 @@ Requires Xcode 16 or later. You can also open **MacCleaner.xcodeproj** and run t
 ## Project layout
 
 ```
-Sources/CleanerCore/     scanning, safety guard, removal, history, Space Lens – no UI, unit tested
+Sources/CleanerCore/     scanning, safety guard, removal, uninstaller, history, Space Lens – no UI, unit tested
 Sources/MacCleaner/      SwiftUI app (shared by build.sh and MacCleaner.xcodeproj)
 Tests/                   safety and feature tests
 App/Assets.xcassets      app icon for the Xcode build
