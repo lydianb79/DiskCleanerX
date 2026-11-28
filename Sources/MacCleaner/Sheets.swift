@@ -203,6 +203,7 @@ struct GeneralSettings: View {
     @AppStorage(SettingsKey.oldDownloadsDays) private var oldDays = 90
     @AppStorage(SettingsKey.recentHours) private var recentHours = 24
     @AppStorage(SettingsKey.largeFileMB) private var largeMB = 500
+    @AppStorage("hideFullDiskAccessBanner") private var hideFullDiskAccessBanner = false
 
     var body: some View {
         Form {
@@ -221,6 +222,8 @@ struct GeneralSettings: View {
                 LabeledContent("Don't preselect caches used within", value: "\(recentHours) h")
             }
             Text("Changes apply to the next scan.").font(.caption).foregroundStyle(.secondary)
+            Toggle("Remind me about Full Disk Access", isOn: Binding(get: { !hideFullDiskAccessBanner },
+                                                                     set: { hideFullDiskAccessBanner = !$0 }))
         }
         .formStyle(.grouped)
         .padding(.vertical, 8)

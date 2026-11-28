@@ -78,7 +78,18 @@ final class AppModel: ObservableObject {
             SettingsKey.notifyLowSpace: false,
             SettingsKey.lowSpaceGB: 20,
         ])
+        // Full Disk Access doesn't change during a scan – check it at launch and whenever the user comes
+        // back to MacCleaner (e.g. after changing it in System Settings).
+        hasFullDiskAccess = SpaceLens.hasFullDiskAccess()
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.hasFullDiskAccess = SpaceLens.hasFullDiskAccess() }
+        }
     }
+
+    /// Whether MacCleaner may read folders macOS reserves for Full Disk Access (Trash, Mail, Messages …).
+    @Published var hasFullDiskAccess = false
+    private var activationObserver: NSObjectProtocol?
 
     var removalMode: RemovalMode {
         RemovalMode(rawValue: UserDefaults.standard.string(forKey: SettingsKey.removalMode) ?? "") ?? .moveToTrash
@@ -92,7 +103,7 @@ final class AppModel: ObservableObject {
     var selectedItems: [CleanItem] { allItems.filter { selection.contains($0.id) } }
     var selectedBytes: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
     var foundBytes: Int64 { allItems.reduce(0) { $0 + $1.size } }
-    var needsFullDiskAccess: Bool { results.values.contains { $0.accessDenied } }
+    var needsFullDiskAccess: Bool { !hasFullDiskAccess }
     var scanningTitles: [String] {
         Catalog.all.filter { if case .scanning = scanStates[$0.id] { return true }; return false }.map(\.title)
     }

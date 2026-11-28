@@ -3,14 +3,16 @@ import CleanerCore
 
 struct OverviewView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("hideFullDiskAccessBanner") private var hideFullDiskAccessBanner = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.gap) {
                 hero
+                // The stable notice first; notices that appear during a scan go below it, so nothing jumps.
+                if model.needsFullDiskAccess && !hideFullDiskAccessBanner { FullDiskAccessBanner() }
                 PermissionWaitBanner()
                 DockerNoticeBanner()
-                if model.needsFullDiskAccess && !model.isScanning { FullDiskAccessBanner() }
                 DiskStats(disk: model.disk, selected: model.selectedBytes)
                 SafetyCard()
             }
@@ -239,11 +241,16 @@ struct SafetyCard: View {
 
 struct FullDiskAccessBanner: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("hideFullDiskAccessBanner") private var hide = false
 
     var body: some View {
-        NoticeCard(kind: .warning, symbol: "lock.fill", title: "Some locations could not be read",
-                   message: "macOS protects a few folders such as the Trash. Grant MacCleaner Full Disk Access to include them, then scan again.") {
-            Button("Open Settings") { model.openFullDiskAccessSettings() }
+        NoticeCard(kind: .info, symbol: "lock.open.fill", title: "Optional: Full Disk Access",
+                   message: "MacCleaner works without it. With it, the Trash is included and Mail, Messages and iPhone backups can be measured. After turning it on, quit and reopen MacCleaner.") {
+            HStack(spacing: 8) {
+                Button("Not Now") { hide = true }
+                Button("Open Settings") { model.openFullDiskAccessSettings() }
+                    .buttonStyle(.brandSmall)
+            }
         }
     }
 }
