@@ -142,6 +142,14 @@ public struct SafetyGuard: Sendable {
 
         let relative = String(candidate.dropFirst(root.count + 1))
         let components = relative.split(separator: "/").map { $0.lowercased() }
+        // Web caches: only the known cache folders directly inside an app's data folder ("Claude/Code Cache").
+        if category == .webCaches {
+            let inside = components.dropFirst().joined(separator: "/")
+            guard components.count >= 2,
+                  DiskScanner.webCacheFolderNames.map({ $0.lowercased() }).contains(inside) else {
+                return .denied("Not a web cache folder")
+            }
+        }
         if let hit = components.first(where: { Self.protectedNames.contains($0) }) {
             return .denied("Protected item (\(hit))")
         }

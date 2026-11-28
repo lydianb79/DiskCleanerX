@@ -50,6 +50,44 @@ struct MenuBarLabel: View {
     }
 }
 
+/// One-click cleaning of the items a normal scan would select automatically.
+struct QuickCleanPanel: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch model.quickClean {
+            case .idle:
+                Button { model.quickScan() } label: {
+                    Label("Quick Clean…", systemImage: "sparkles")
+                }
+                .disabled(model.isScanning || model.isCleaning)
+                Text("Finds caches, logs and other safe items – never your own files.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .scanning:
+                HStack { ProgressView().controlSize(.small); Text("Looking for safe items…") }
+            case .ready(let bytes, let count, let summary):
+                Text("Clean \(bytes.formattedBytes)?").font(.headline)
+                Text("\(count) items · \(summary)").font(.caption).foregroundStyle(.secondary)
+                Text(model.removalMode == .moveToTrash ? "Items are moved to the Trash." : "Items are deleted immediately.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("Cancel") { model.quickCleanReset() }
+                    Spacer()
+                    Button("Clean") { model.quickCleanConfirm() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .buttonStyle(.bordered)
+            case .cleaning:
+                HStack { ProgressView().controlSize(.small); Text("Cleaning…") }
+            case .done(let message):
+                Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Button("Done") { model.quickCleanReset() }.buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
 struct MenuBarContent: View {
     @ObservedObject var monitor: DiskMonitor
     @ObservedObject var model: AppModel
@@ -76,6 +114,8 @@ struct MenuBarContent: View {
                         .font(.callout).foregroundStyle(.red)
                 }
             }
+            Divider()
+            QuickCleanPanel(model: model)
             Divider()
             Button {
                 show()

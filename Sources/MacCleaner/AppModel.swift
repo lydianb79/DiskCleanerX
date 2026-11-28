@@ -5,6 +5,7 @@ enum Pane: Hashable {
     case overview
     case category(CategoryID)
     case spaceLens
+    case systemData
     case uninstaller
     case history
 }
@@ -58,6 +59,8 @@ final class AppModel: ObservableObject {
     @Published var disk = DiskInfo.current()
     @Published var outcome: CleanOutcome?
     @Published var showConfirm = false
+    /// A folder Space Lens should open next (set from the System Data screen).
+    @Published var spaceLensRequest: String?
     /// What the last clean moved to the Trash, so it can be emptied from there in one step.
     @Published var lastTrashed: [(url: URL, size: Int64)] = []
 
@@ -196,6 +199,77 @@ final class AppModel: ObservableObject {
         selection.formUnion(result.items.filter(\.preselect).map(\.id))
         scanStates[id] = .done
     }
+
+    // MARK: Quick Clean (menu bar)
+
+    enum QuickCleanState: Equatable {
+        case idle
+        case scanning
+        case ready(bytes: Int64, count: Int, summary: String)
+        case cleaning
+        case done(String)
+    }
+
+    @Published var quickClean: QuickCleanState = .idle
+    private var quickItems: [CleanItem] = []
+
+    /// Scans only the regenerable categories and keeps exactly what a normal scan would select automatically.
+    /// Personal files and the Trash are never part of Quick Clean.
+    func quickScan() {
+        guard quickClean == .idle || isDone, !isScanning, !isCleaning else { return }
+        quickClean = .scanning
+        let options = scanOptions
+        let categories = Catalog.all.filter { !$0.personal && $0.kind != .trash }
+        Task {
+            let items = await runBlocking { () -> [CleanItem] in
+                let scanner = DiskScanner(running: RunningSoftware.current(), options: options)
+                var found = [[CleanItem]](repeating: [], count: categories.count)
+                let lock = NSLock()
+                DispatchQueue.concurrentPerform(iterations: categories.count) { i in
+                    let selected = scanner.scan(categories[i]).items.filter(\.preselect)
+                    lock.lock(); found[i] = selected; lock.unlock()
+                }
+                return found.flatMap { $0 }
+            }
+            quickItems = items
+            let bytes = items.reduce(0) { $0 + $1.size }
+            let byCategory = Dictionary(grouping: items, by: \.category)
+                .map { (Catalog.category($0.key).title, $0.value.reduce(Int64(0)) { $0 + $1.size }) }
+                .sorted { $0.1 > $1.1 }.prefix(3)
+                .map { "\($0.0) \($0.1.formattedBytes)" }.joined(separator: ", ")
+            quickClean = items.isEmpty ? .done("Nothing to clean right now – your Mac is tidy.")
+                                       : .ready(bytes: bytes, count: items.count, summary: byCategory)
+        }
+    }
+
+    func quickCleanConfirm() {
+        guard case .ready = quickClean, !isScanning, !isCleaning else { return }
+        let items = quickItems
+        let mode = removalMode
+        let exclusions = exclusions
+        quickClean = .cleaning
+        Task {
+            let outcome = await runBlocking {
+                Cleaner(exclusions: exclusions).clean(items, mode: mode, running: RunningSoftware.current())
+            }
+            quickItems = []
+            disk = .current()
+            var parts: [String] = []
+            if outcome.deletedBytes > 0 { parts.append("\(outcome.deletedBytes.formattedBytes) freed") }
+            if outcome.trashedBytes > 0 { parts.append("\(outcome.trashedBytes.formattedBytes) moved to the Trash") }
+            if !outcome.failures.isEmpty { parts.append("\(outcome.failures.count) skipped") }
+            lastTrashed = outcome.trashed
+            quickClean = .done(parts.isEmpty ? "Nothing was removed." : parts.joined(separator: " · "))
+            if hasScanned {   // results shown in the window are out of date now
+                for id in Array(results.keys) { results[id]?.items.removeAll { outcome.removedIDs.contains($0.id) } }
+                selection.subtract(outcome.removedIDs)
+            }
+        }
+    }
+
+    func quickCleanReset() { quickClean = .idle; quickItems = [] }
+
+    private var isDone: Bool { if case .done = quickClean { return true }; return false }
 
     // MARK: Items in use
 

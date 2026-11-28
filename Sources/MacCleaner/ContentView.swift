@@ -17,6 +17,9 @@ extension CategoryID {
         case .oldDownloads: return .green
         case .largeFiles: return .pink
         case .duplicates: return .yellow
+        case .webCaches: return .teal
+        case .installerImages: return .orange
+        case .spaceLens: return .purple
         case .hiddenData: return .purple
         case .uninstall: return .red
         }
@@ -43,6 +46,8 @@ struct ContentView: View {
                         SpaceLensView()
                     case .uninstaller:
                         UninstallerView()
+                    case .systemData:
+                        SystemDataView()
                     case .history:
                         HistoryView()
                     }
@@ -113,6 +118,8 @@ struct SidebarView: View {
             Section("Tools") {
                 Label("Space Lens", systemImage: "chart.pie")
                     .tag(Pane.spaceLens)
+                Label("System Data", systemImage: "questionmark.folder")
+                    .tag(Pane.systemData)
                 Label("Uninstaller", systemImage: "xmark.app")
                     .tag(Pane.uninstaller)
                 Label("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")

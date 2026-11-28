@@ -144,6 +144,8 @@ public struct DiskScanner: Sendable {
             return scanDuplicates(category, counter: counter, isCancelled: isCancelled)
         case .hiddenData:
             return scanHiddenData(category, counter: counter)
+        case .webCaches:
+            return scanWebCaches(category, counter: counter)
         case .uninstall:
             return CategoryResult(category: category.id)   // filled by the uninstaller, not by a scan
         default:
@@ -290,6 +292,58 @@ public struct DiskScanner: Sendable {
     static func looksLikeAppData(_ url: URL) -> Bool {
         let names = Set(((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).map { $0.lowercased() })
         return names.intersection(appDataMarkers).count >= 3
+    }
+
+    // MARK: Web caches inside Application Support
+
+    /// Cache folders Chromium/Electron keep inside an app's data folder. Everything here is rebuilt on demand.
+    public static let webCacheFolderNames = [
+        "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache",
+        "ShaderCache", "GrShaderCache", "component_crx_cache", "extensions_crx_cache",
+        "Service Worker/CacheStorage", "Service Worker/ScriptCache",
+    ]
+
+    private func scanWebCaches(_ category: CleanCategory, counter: ScanCounter) -> CategoryResult {
+        var result = CategoryResult(category: category.id)
+        guard let root = category.roots.first else { return result }
+        let support = home.appendingPathComponent(root.relativePath)
+        let fm = FileManager.default
+        var candidates: [(app: String, url: URL)] = []
+        for app in (try? fm.contentsOfDirectory(atPath: support.path)) ?? [] where !app.hasPrefix(".") {
+            let appURL = support.appendingPathComponent(app)
+            // Only folders that clearly are a web-based app's data – never an arbitrary folder named "Cache".
+            guard Self.looksLikeAppData(appURL) else { continue }
+            for name in Self.webCacheFolderNames {
+                let url = appURL.appendingPathComponent(name)
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { candidates.append((app, url)) }
+            }
+        }
+        var sizes = [Int64](repeating: 0, count: candidates.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: candidates.count) { i in
+            let size = Self.measure(candidates[i].url, counter: counter).size
+            lock.lock(); sizes[i] = size; lock.unlock()
+        }
+        for ((app, url), size) in zip(candidates, sizes) where size > 1_000_000 {
+            let relative = String(url.path.dropFirst(support.path.count + app.count + 2))
+            let label = "\(app)  ·  \(relative)"
+            if case .denied(let why) = safety.validate(url, for: category.id) {
+                result.skipped.append(SkippedItem(url: url, size: size, reason: why, displayName: label))
+                continue
+            }
+            if let why = InUsePolicy.reason(entryName: app, root: root, running: running) {
+                result.skipped.append(SkippedItem(url: url, size: size, reason: why, displayName: label, inUse: true,
+                                                  blockingApps: InUsePolicy.blockingApps(entryName: app, root: root,
+                                                                                         running: running)))
+                continue
+            }
+            result.items.append(CleanItem(url: url, category: category.id, rootPath: root.relativePath, size: size,
+                                          lastModified: nil, note: "Web cache of \(app) – rebuilt automatically",
+                                          preselect: category.preselect, displayName: label))
+        }
+        result.items.sort { $0.size > $1.size }
+        return result
     }
 
     // MARK: Hidden app & AI data

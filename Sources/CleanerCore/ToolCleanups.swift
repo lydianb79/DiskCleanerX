@@ -44,8 +44,57 @@ public enum ToolCleanups {
             if let item { result.items.append(item) }
             if let skipped { result.skipped.append(skipped) }
         }
+        let runtimes = simulatorRuntimes(running: running)
+        result.items += runtimes.items
+        result.skipped += runtimes.skipped
         result.items.sort { $0.size > $1.size }
         return result
+    }
+
+    // MARK: Simulator runtimes
+
+    struct SimRuntime: Equatable {
+        let identifier: String
+        let platform: String
+        let version: String
+        let build: String
+        let size: Int64
+        let deletable: Bool
+    }
+
+    /// Parses `xcrun simctl runtime list -j` (a dictionary of runtimes keyed by UUID).
+    static func parseRuntimes(_ data: Data) -> [SimRuntime] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        return json.values.compactMap { value -> SimRuntime? in
+            guard let r = value as? [String: Any], let id = r["identifier"] as? String else { return nil }
+            let platformID = (r["platformIdentifier"] as? String ?? "").lowercased()
+            let platform = platformID.contains("iphone") ? "iOS" : platformID.contains("watch") ? "watchOS"
+                : platformID.contains("appletv") ? "tvOS" : platformID.contains("xr") ? "visionOS" : "Simulator"
+            let size = (r["sizeBytes"] as? NSNumber)?.int64Value ?? 0
+            return SimRuntime(identifier: id, platform: platform, version: r["version"] as? String ?? "",
+                              build: r["build"] as? String ?? "", size: size, deletable: r["deletable"] as? Bool ?? false)
+        }
+        .sorted { $0.size > $1.size }
+    }
+
+    static func simulatorRuntimes(running: RunningSoftware) -> (items: [CleanItem], skipped: [SkippedItem]) {
+        guard let dev = Shell.execute("/usr/bin/xcode-select", ["-p"], timeout: 10), dev.succeeded,
+              dev.text.contains(".app/Contents/Developer"),
+              let out = Shell.execute("/usr/bin/xcrun", ["simctl", "runtime", "list", "-j"], timeout: 60), out.succeeded
+        else { return ([], []) }
+        var items: [CleanItem] = [], skipped: [SkippedItem] = []
+        for runtime in parseRuntimes(out.stdout) where runtime.deletable && runtime.size > 0 {
+            let action = ToolAction(id: "simctl-runtime-delete-\(runtime.identifier)", executable: "/usr/bin/xcrun",
+                                    arguments: ["simctl", "runtime", "delete", runtime.identifier],
+                                    blockingProcesses: ["launchd_sim", "xcodebuild"], blockingArguments: [],
+                                    blockingBundleIDs: ["com.apple.iphonesimulator", "com.apple.dt.Xcode"])
+            let title = "\(runtime.platform) \(runtime.version) Simulator (\(runtime.build))"
+            if let skip = busy(action, running, title: title, size: runtime.size) { skipped.append(skip); continue }
+            items.append(item(action, title: title, size: runtime.size,
+                              note: "Needed to run apps on \(runtime.platform) \(runtime.version) in the Simulator – download it again in Xcode → Settings → Components",
+                              preselect: false))
+        }
+        return (items, skipped)
     }
 
     private static func item(_ action: ToolAction, title: String, size: Int64, note: String, preselect: Bool) -> CleanItem {

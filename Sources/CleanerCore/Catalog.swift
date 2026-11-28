@@ -4,6 +4,7 @@ import Foundation
 /// Nothing outside the roots listed in `Catalog` can ever be removed (enforced by `SafetyGuard`).
 public enum CategoryID: String, CaseIterable, Sendable, Identifiable, Codable, Hashable {
     case userCaches
+    case webCaches
     case userLogs
     case leftovers
     case xcodeDerivedData
@@ -13,12 +14,15 @@ public enum CategoryID: String, CaseIterable, Sendable, Identifiable, Codable, H
     case toolCleanups
     case trash
     case installers
+    case installerImages
     case oldDownloads
     case largeFiles
     case duplicates
     case hiddenData
     /// Files of one app being uninstalled (not part of a normal scan).
     case uninstall
+    /// Your own files moved to the Trash from Space Lens (not part of a normal scan).
+    case spaceLens
 
     public var id: String { rawValue }
 }
@@ -44,6 +48,8 @@ public enum CategoryKind: Sendable {
     case hiddenData
     /// Everything belonging to one app the user chose to uninstall.
     case uninstall
+    /// Browser-engine caches (Cache, Code Cache, GPUCache …) inside apps' Application Support folders.
+    case webCaches
 }
 
 /// A directory (relative to the home folder) whose children are cleanup candidates.
@@ -135,6 +141,15 @@ public enum Catalog {
             safetyNote: "Caches of running apps, recently used caches and Apple system caches (iCloud, CloudKit, keychain helpers and other com.apple.* services) are never touched.",
             symbol: "archivebox",
             roots: [ScanRoot("Library/Caches", checkOwningApp: true, applyRecentRule: true)],
+            preselect: true),
+
+        CleanCategory(
+            id: .webCaches, kind: .webCaches,
+            title: "App Web Caches",
+            summary: "Caches that apps built on web technology (Claude, Slack, Discord, VS Code, Teams …) keep inside Application Support instead of the Caches folder. They are rebuilt automatically.",
+            safetyNote: "Only well-known cache folders (Cache, Code Cache, GPUCache …) of apps whose data folder has the typical structure of a web-based app. Settings, logins and documents are never touched, and caches of running apps are skipped.",
+            symbol: "globe",
+            roots: [ScanRoot("Library/Application Support", checkOwningApp: true)],
             preselect: true),
 
         CleanCategory(
@@ -235,6 +250,20 @@ public enum Catalog {
             preselect: false),
 
         CleanCategory(
+            id: .installerImages, kind: .standard,
+            title: "VM & OS Installer Images",
+            summary: "Operating system images apps downloaded for installing: Windows ISOs fetched by Parallels Desktop and iPhone/iPad software updates downloaded by Finder.",
+            safetyNote: "Only needed to install a system again – the app downloads them again when needed. Not selected automatically, and skipped while Parallels is running (a download may be in progress). Your virtual machines are never touched.",
+            symbol: "opticaldisc",
+            roots: [
+                ScanRoot("Library/Parallels/Downloads", blockingBundleIDs: ["com.parallels.desktop.console"]),
+                ScanRoot("Library/iTunes/iPhone Software Updates"),
+                ScanRoot("Library/iTunes/iPad Software Updates"),
+                ScanRoot("Library/iTunes/iPod Software Updates"),
+            ],
+            preselect: false),
+
+        CleanCategory(
             id: .oldDownloads, kind: .oldDownloads,
             title: "Old Downloads",
             summary: "Items in your Downloads folder that have not changed for a long time.",
@@ -274,6 +303,7 @@ public enum Catalog {
 
     /// Categories that are not part of a normal scan.
     public static let special: [CleanCategory] = [
+        spaceLensCategory,
         CleanCategory(
             id: .uninstall, kind: .uninstall,
             title: "Uninstall",
@@ -286,6 +316,13 @@ public enum Catalog {
     ]
 
     static var every: [CleanCategory] { all + special }
+
+    /// Folders Space Lens may move your own files to the Trash from.
+    public static let spaceLensCategory = CleanCategory(
+        id: .spaceLens, kind: .largeFiles,
+        title: "Space Lens", summary: "Your own files, moved to the Trash from Space Lens.",
+        safetyNote: "Only inside Desktop, Documents, Downloads, Movies, Music and Pictures; always to the Trash.",
+        symbol: "chart.pie", roots: personalFolders.map { ScanRoot($0) }, preselect: false, personal: true)
 
     public static func category(_ id: CategoryID) -> CleanCategory {
         every.first { $0.id == id }!

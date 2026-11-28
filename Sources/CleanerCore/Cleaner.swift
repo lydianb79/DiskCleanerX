@@ -98,7 +98,7 @@ public struct Cleaner: Sendable {
                 refuse(item, why); continue
             }
             if let root = Catalog.root(item.rootPath, in: item.category),
-               let why = InUsePolicy.reason(entryName: item.name, root: root, running: running) {
+               let why = InUsePolicy.reason(entryName: Self.ownerEntryName(item, home: home), root: root, running: running) {
                 refuse(item, why); continue
             }
             // Never remove a duplicate unless the copy we keep is still there and still the same length.
@@ -139,6 +139,15 @@ public struct Cleaner: Sendable {
         appendToLog(log)
         if !session.entries.isEmpty { history.append(session) }
         return outcome
+    }
+
+    /// The folder name that identifies an item's owner: the app folder for web caches
+    /// (".../Application Support/Claude/Code Cache" → "Claude"), otherwise the item itself.
+    static func ownerEntryName(_ item: CleanItem, home: URL) -> String {
+        guard item.category == .webCaches else { return item.url.lastPathComponent }
+        let root = home.appendingPathComponent(item.rootPath).path + "/"
+        guard item.url.path.hasPrefix(root) else { return item.url.lastPathComponent }
+        return String(item.url.path.dropFirst(root.count).split(separator: "/").first ?? "")
     }
 
     /// Permanently deletes exactly the items MacCleaner just moved to the Trash – nothing else in the Trash.
