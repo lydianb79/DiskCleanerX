@@ -50,6 +50,25 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 
 You can also add **Exclusions** in Settings: files or folders MacCleaner must never touch.
 
+**Docker:** its build cache and images live inside Docker Desktop's virtual disk, so they can only be measured and cleared while Docker is running. If it isn't, MacCleaner shows a banner with an **Open Docker Desktop** button. MacCleaner starts Docker, waits for its engine and scans that category again automatically. Containers and volumes (your databases) are never touched.
+
+## Understanding "System Data"
+
+In **System Settings → General → Storage**, macOS puts everything it can't put into another category under **System Data**. That's why it is often surprisingly large. Typical contents, and what to do about them:
+
+| What | Typical size | What to do |
+|---|---|---|
+| **Docker Desktop's virtual disk** (`~/Library/Containers/com.docker.docker`) | 10–60 GB | Clear the build cache and unused images with MacCleaner; Docker then shrinks the disk over time. On a test Mac this took Docker from 22 GB to 8.8 GB. |
+| **Purgeable space** | 10–30 GB | **Nothing.** These are iCloud and Apple caches that macOS frees automatically when space is needed, and they already count as *available*. Clearing them early gains nothing. |
+| **Built-in virtual machines of apps** (e.g. `~/Library/Application Support/Claude/vm_bundles`) | 5–15 GB | Keep them. The app needs them and would download them again. |
+| **Installer images** (e.g. a Windows ISO in `~/Library/Parallels/Downloads`) | 5+ GB | Safe to delete once the VM is installed. |
+| **App caches in Application Support** (`Cache`, `Code Cache` of web-based apps) | 1–3 GB per app | Safe to delete while the app is closed. |
+| **Hidden folders** in your home folder (`.cache`, `.npm`, `.vscode`, …) | 1–10 GB | Caches can go; keep settings, extensions and history. Use **Space Lens** to see them. |
+| Caches, logs, leftovers, Xcode data | varies | **Scan** in MacCleaner. |
+| Swap and sleep image (`/private/var/vm`) | 1–4 GB | Managed by macOS; shrinks after a restart. |
+
+The Storage panel recalculates slowly. After a cleanup the System Data figure may lag until the next restart; the free-space figure in Finder or MacCleaner updates right away.
+
 ## Safety design
 
 * **Fixed allow-list, per category.** An item may only be removed if it lies *below* one of its own category's folders, and every such folder must be inside your home folder. A cache item can never reach into Documents, even though "Large Files" may look there. `/System`, `/Library`, `/usr`, `/Applications` and the like are always rejected.
