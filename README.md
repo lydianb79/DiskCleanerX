@@ -1,0 +1,101 @@
+<p align="center">
+  <img src="docs/icon.png" width="160" alt="MacCleaner icon">
+</p>
+
+<h1 align="center">MacCleaner</h1>
+
+<p align="center">
+  <b>Free up disk space on your Mac – safely.</b><br>
+  A native SwiftUI app that removes only data your Mac can regenerate, and lets you review everything first.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>⬇︎ Download the latest release</b></a> ·
+  macOS 14 Sonoma or later · Apple Silicon & Intel
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="820" alt="MacCleaner overview after a scan">
+</p>
+
+## Why
+
+macOS has no good built-in way to reclaim space taken by caches, logs, build products and forgotten downloads. Commercial cleaners exist, but many of them delete too eagerly. MacCleaner is built around one rule: **never remove something your Mac or your apps still need.**
+
+## Features
+
+| | |
+|---|---|
+| <img src="docs/screenshots/scanning.png" width="400" alt="Scanning"> | **Fast, read-only scan.** All categories are scanned in parallel with a live file counter. Scanning never changes anything. If macOS asks for permission to read a folder, MacCleaner tells you and keeps scanning the rest. |
+| <img src="docs/screenshots/category.png" width="400" alt="Category detail"> | **Review every item.** Each category explains what it is and why it is safe, and lists every item with its size. Recently used items are never selected automatically, and anything skipped for safety is shown with the reason. |
+| <img src="docs/screenshots/confirm.png" width="400" alt="Confirmation"> | **Nothing happens without confirmation.** You see exactly what will be removed. By default everything goes to the Trash, so it can be undone, and History can put items back. |
+| <img src="docs/screenshots/spacelens.png" width="400" alt="Space Lens"> | **Space Lens.** Find out where your disk space went: browse any folder sorted by size, and double-click to go deeper. Space Lens only reads and never deletes. |
+| <img src="docs/screenshots/menubar.png" width="220" alt="Menu bar"> | **Menu bar.** Free space at a glance, a warning (and an optional notification) when space runs low, and quick access to Scan and Space Lens. |
+
+### What it can clean
+
+| Category | Where (inside your home folder) | Selected automatically |
+|---|---|---|
+| App Caches | `~/Library/Caches/*` | yes, unless used in the last 24 h |
+| Log Files | `~/Library/Logs/*` | yes |
+| App Leftovers | saved state, web storage and support files of **uninstalled** apps | saved state and web storage only |
+| Xcode Derived Data | `~/Library/Developer/Xcode/DerivedData/*` | yes, unless used recently |
+| Simulator Caches | `~/Library/Developer/CoreSimulator/Caches/*` | yes, unless used recently |
+| Device Support Files | `~/Library/Developer/Xcode/*OS DeviceSupport/*` | no |
+| Developer Package Caches | npm, Gradle, Cargo, pip download caches | yes |
+| Developer Tool Cleanups | `brew cleanup`, `xcrun simctl delete unavailable`, `docker builder/image prune`, `go clean -modcache` | Homebrew & Simulators |
+| Trash | `~/.Trash` (needs Full Disk Access) | no |
+| Installer Files | `.dmg` / `.pkg` / `.xip` in Downloads | no |
+| **Your files – review only:** Old Downloads, Large Files, Duplicate Files | Downloads, Desktop, Documents, Movies, Music, Pictures | **never** |
+
+You can also add **Exclusions** in Settings: files or folders MacCleaner must never touch.
+
+## Safety design
+
+* **Fixed allow-list, per category.** An item may only be removed if it lies *below* one of its own category's folders, and every such folder must be inside your home folder. A cache item can never reach into Documents, even though "Large Files" may look there. `/System`, `/Library`, `/usr`, `/Applications` and the like are always rejected.
+* **Symlink-proof.** Parent folders are resolved with `realpath` before every removal, so a link such as `~/Library/Caches/x → ~/Documents` can never redirect a deletion. A symlink is removed as a link, never its target.
+* **Protected items.** iCloud Drive and CloudKit, keychains, Wallet, Screen Time and iPhone backups are never touched. The same goes for Dropbox, OneDrive and other cloud storage, in-flight downloads, and Apple's own `com.apple.*` data, apart from a few known-safe caches.
+* **Libraries and apps are sealed.** Nothing inside Photos, Music, TV, iMovie, Final Cut, Logic or Lightroom libraries, or inside app bundles, is ever listed or removed.
+* **Nothing in use.** Files of running apps are skipped. So are Xcode data during a build, package caches while their tool runs, mounted disk images and unfinished downloads.
+* **Checked twice.** Every item is validated while scanning **and again right before removal**.
+* **Duplicates are compared by content (SHA-256).** The oldest copy is always kept and never listed. Software projects and build folders are never searched, because duplicates there are intentional.
+* **Leftovers are conservative.** If any installed app comes from the same vendor, the folder counts as still in use.
+* **Developer tools clean up after themselves.** MacCleaner runs the tool's own official command instead of deleting its files. Docker containers and volumes are never touched.
+* **Reversible by default.** Items are moved to the Trash, and your personal files always are. Every action is logged to `~/Library/Logs/MacCleaner/`.
+* **No root.** No administrator password and no privileged helper. MacCleaner runs with your normal user rights, so it cannot modify the system.
+* **Deliberately not included:** removing "language files" from apps (this breaks code signatures), iOS backups, Mail data and Time Machine snapshots.
+
+The safety rules are covered by 29 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
+
+## Install
+
+1. Download `MacCleaner-<version>.dmg` from the [latest release](../../releases/latest).
+2. Open it and drag **MacCleaner** to **Applications**.
+3. The release is not notarized by Apple yet, so the first time, **right-click MacCleaner → Open → Open**. Alternatively, run `xattr -dr com.apple.quarantine /Applications/MacCleaner.app` in Terminal.
+4. Optional: to include the Trash, grant MacCleaner **Full Disk Access** in System Settings → Privacy & Security.
+
+## Build from source
+
+```bash
+git clone <this repository>
+cd MacCleaner
+./build.sh                      # runs the tests, builds build/MacCleaner.app (universal)
+Scripts/make_dmg.sh             # optional: build/MacCleaner-<version>.dmg
+```
+
+Requires Xcode 16 or later. You can also open **MacCleaner.xcodeproj** and run the **MacCleanerApp** scheme. Run the tests with `swift test`.
+
+* **Signing:** run `Scripts/setup_signing.sh` once. It creates a local signing certificate, so macOS remembers folder permissions across rebuilds. `build.sh` uses a Developer ID or Apple Development certificate instead when you have one.
+* **Notarization:** with a Developer ID, run `NOTARY_PROFILE=<profile> Scripts/make_dmg.sh` (see the script for setup).
+* **Command line:** `MacCleaner.app/Contents/MacOS/MacCleaner --dry-run [--all]` prints a read-only report.
+
+## Project layout
+
+```
+Sources/CleanerCore/     scanning, safety guard, removal, history, Space Lens – no UI, unit tested
+Sources/MacCleaner/      SwiftUI app (shared by build.sh and MacCleaner.xcodeproj)
+Tests/                   safety and feature tests
+App/Assets.xcassets      app icon for the Xcode build
+Scripts/                 make_icon.swift (renders the icon) · setup_signing.sh · make_dmg.sh
+docs/                    README images
+```

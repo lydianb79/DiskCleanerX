@@ -1,0 +1,538 @@
+import AppKit
+import CryptoKit
+
+public struct CleanItem: Sendable, Identifiable, Hashable {
+    public var id: String { action.map { "tool:" + $0.id } ?? url.path }
+    public let url: URL
+    public let category: CategoryID
+    public let rootPath: String
+    public let size: Int64
+    public let lastModified: Date?
+    public let note: String?
+    public let preselect: Bool
+    /// For duplicates: the copy that is kept. Removal is refused unless it still exists with the same size.
+    public let keepPath: String?
+    /// For tool cleanups: the command to run instead of deleting `url`.
+    public let action: ToolAction?
+    private let displayName: String?
+
+    public var name: String { displayName ?? url.lastPathComponent }
+
+    public init(url: URL, category: CategoryID, rootPath: String, size: Int64, lastModified: Date?,
+                note: String?, preselect: Bool, keepPath: String? = nil, displayName: String? = nil,
+                action: ToolAction? = nil) {
+        self.url = url
+        self.category = category
+        self.rootPath = rootPath
+        self.size = size
+        self.lastModified = lastModified
+        self.note = note
+        self.preselect = preselect
+        self.keepPath = keepPath
+        self.displayName = displayName
+        self.action = action
+    }
+}
+
+public struct SkippedItem: Sendable, Identifiable, Hashable {
+    public var id: String { url.path + "|" + name }
+    public let url: URL
+    public let size: Int64?
+    public let reason: String
+    private let displayName: String?
+
+    public var name: String { displayName ?? url.lastPathComponent }
+
+    public init(url: URL, size: Int64?, reason: String, displayName: String? = nil) {
+        self.url = url
+        self.size = size
+        self.reason = reason
+        self.displayName = displayName
+    }
+}
+
+public struct CategoryResult: Sendable {
+    public let category: CategoryID
+    public var items: [CleanItem] = []
+    public var skipped: [SkippedItem] = []
+    /// macOS refused to let us read a location (usually needs Full Disk Access).
+    public var accessDenied = false
+
+    public init(category: CategoryID) { self.category = category }
+
+    public var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
+}
+
+public struct ScanOptions: Sendable {
+    /// Items changed within this window are listed but never pre-selected.
+    public var recentWindow: TimeInterval
+    /// Minimum age for "Old Downloads".
+    public var oldDownloadsDays: Int
+    /// Minimum size for "Large Files".
+    public var largeFileBytes: Int64
+    /// Files smaller than this are not compared for duplicates.
+    public var duplicateMinBytes: Int64
+    /// Absolute paths the user never wants touched.
+    public var exclusions: [String]
+
+    public init(recentWindow: TimeInterval = 24 * 3600, oldDownloadsDays: Int = 90,
+                largeFileBytes: Int64 = 500_000_000, duplicateMinBytes: Int64 = 1_000_000, exclusions: [String] = []) {
+        self.recentWindow = recentWindow
+        self.oldDownloadsDays = oldDownloadsDays
+        self.largeFileBytes = largeFileBytes
+        self.duplicateMinBytes = duplicateMinBytes
+        self.exclusions = exclusions
+    }
+}
+
+/// Read-only: the scanner never modifies anything.
+public struct DiskScanner: Sendable {
+    public let home: URL
+    public let safety: SafetyGuard
+    public let running: RunningSoftware
+    public let options: ScanOptions
+    let mountedImages: Set<String>
+    let now: Date
+    let isInstalled: @Sendable (String) -> Bool
+
+    static let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "xip"]
+    static let partialDownloadExtensions: Set<String> = ["download", "crdownload", "part", "partial", "opdownload"]
+
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                running: RunningSoftware,
+                options: ScanOptions = ScanOptions(),
+                mountedImages: Set<String>? = nil,
+                now: Date = Date(),
+                isInstalled: (@Sendable (String) -> Bool)? = nil) {
+        self.home = home
+        self.safety = SafetyGuard(home: home, exclusions: options.exclusions)
+        self.running = running
+        self.options = options
+        self.mountedImages = mountedImages ?? Shell.mountedImagePaths()
+        self.now = now
+        self.isInstalled = isInstalled ?? InstalledApps.matcher()
+    }
+
+    public func scan(_ category: CleanCategory, counter: ScanCounter = ScanCounter(),
+                     isCancelled: @escaping () -> Bool = { false }) -> CategoryResult {
+        switch category.kind {
+        case .tools:
+            return ToolCleanups.scan(home: home, running: running, counter: counter)
+        case .largeFiles:
+            return scanLargeFiles(category, counter: counter, isCancelled: isCancelled)
+        case .duplicates:
+            return scanDuplicates(category, counter: counter, isCancelled: isCancelled)
+        default:
+            return scanChildren(category, counter: counter, isCancelled: isCancelled)
+        }
+    }
+
+    // MARK: Direct children of each root
+
+    private struct Candidate {
+        let url: URL
+        let root: ScanRoot
+        let skipReason: String?
+    }
+
+    private func scanChildren(_ category: CleanCategory, counter: ScanCounter,
+                              isCancelled: () -> Bool) -> CategoryResult {
+        var result = CategoryResult(category: category.id)
+        let fm = FileManager.default
+        var candidates: [Candidate] = []
+
+        // 1. Cheap filtering (sequential).
+        for root in category.roots {
+            let rootURL = home.appendingPathComponent(root.relativePath, isDirectory: true)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: rootURL.path, isDirectory: &isDir), isDir.boolValue else { continue }
+
+            let children: [URL]
+            do {
+                children = try fm.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil, options: [])
+            } catch {
+                if Self.isPermissionError(error) { result.accessDenied = true }
+                continue
+            }
+
+            for child in children {
+                if isCancelled() { return result }
+                let name = child.lastPathComponent
+                let ext = child.pathExtension.lowercased()
+                if name == ".DS_Store" || name == ".localized" { continue }
+                if category.kind != .trash && name.hasPrefix(".") { continue }
+
+                switch category.kind {
+                case .installers where !Self.installerExtensions.contains(ext): continue
+                case .oldDownloads where Self.installerExtensions.contains(ext): continue
+                case .leftovers:
+                    guard let bundleID = Self.bundleIdentifier(fromEntry: name), !isInstalled(bundleID) else { continue }
+                default: break
+                }
+
+                if case .denied(let why) = safety.validate(child, for: category.id) {
+                    if category.kind != .leftovers {
+                        result.skipped.append(SkippedItem(url: child, size: nil, reason: why))
+                    }
+                    continue
+                }
+                if category.kind == .installers || category.kind == .oldDownloads {
+                    if Self.partialDownloadExtensions.contains(ext) {
+                        result.skipped.append(SkippedItem(url: child, size: nil, reason: "Download may still be in progress"))
+                        continue
+                    }
+                    if mountedImages.contains(child.path.lowercased())
+                        || mountedImages.contains(child.resolvingSymlinksInPath().path.lowercased()) {
+                        result.skipped.append(SkippedItem(url: child, size: nil, reason: "Disk image is currently mounted"))
+                        continue
+                    }
+                }
+                let why = InUsePolicy.reason(entryName: name, root: root, running: running)
+                candidates.append(Candidate(url: child, root: root, skipReason: why))
+            }
+        }
+
+        // 2. Measuring (parallel – this is where the time goes).
+        var measured = [(size: Int64, newest: Date?)](repeating: (0, nil), count: candidates.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: candidates.count) { i in
+            guard !isCancelled() else { return }
+            let m = Self.measure(candidates[i].url, counter: counter)
+            lock.lock(); measured[i] = m; lock.unlock()
+        }
+
+        // 3. Building results.
+        let relative = Self.relativeFormatter()
+        for (candidate, m) in zip(candidates, measured) {
+            let child = candidate.url
+            if let why = candidate.skipReason {
+                result.skipped.append(SkippedItem(url: child, size: m.size, reason: why))
+                continue
+            }
+            guard m.size > 0 else { continue }
+
+            var preselect = category.preselect && candidate.root.preselect
+            var note: String?
+            switch category.kind {
+            case .standard:
+                if candidate.root.applyRecentRule, let newest = m.newest,
+                   now.timeIntervalSince(newest) < options.recentWindow {
+                    preselect = false
+                    note = "Used \(relative.localizedString(for: newest, relativeTo: now)) – not selected automatically"
+                }
+            case .leftovers:
+                let id = Self.bundleIdentifier(fromEntry: child.lastPathComponent) ?? child.lastPathComponent
+                note = "App not installed (\(id))"
+                if !preselect { note! += " – review before removing" }
+            case .oldDownloads:
+                let added = (try? child.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
+                let changed = max(added ?? .distantPast, m.newest ?? .distantPast)
+                guard now.timeIntervalSince(changed) > Double(options.oldDownloadsDays) * 86_400 else { continue }
+                note = "Last changed \(relative.localizedString(for: changed, relativeTo: now))"
+            case .installers:
+                let added = (try? child.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
+                if let date = added ?? m.newest {
+                    note = "Downloaded \(relative.localizedString(for: date, relativeTo: now))"
+                }
+            default:
+                break
+            }
+            result.items.append(CleanItem(url: child, category: category.id, rootPath: candidate.root.relativePath,
+                                          size: m.size, lastModified: m.newest, note: note, preselect: preselect))
+        }
+        result.items.sort { $0.size > $1.size }
+        result.skipped.sort { ($0.size ?? 0) > ($1.size ?? 0) }
+        return result
+    }
+
+    /// "com.foo.Bar" or "com.foo.Bar.savedState" → "com.foo.Bar"; anything that is not reverse-DNS → nil.
+    static func bundleIdentifier(fromEntry name: String) -> String? {
+        var id = name
+        for suffix in [".savedState", ".savedstate", ".binarycookies"] where id.hasSuffix(suffix) {
+            id = String(id.dropLast(suffix.count))
+        }
+        guard id.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9_-]+){2,}$"#, options: .regularExpression) != nil,
+              !id.lowercased().hasPrefix("com.apple.") else { return nil }
+        return id
+    }
+
+    // MARK: Personal files
+
+    private struct PersonalFile {
+        let url: URL
+        let root: String
+        let size: Int64          // allocated on disk
+        let length: Int64        // logical length
+        let modified: Date?
+        let created: Date?
+        let fileID: String?
+    }
+
+    static let personalKeys: [URLResourceKey] = [
+        .isRegularFileKey, .isPackageKey, .isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey,
+        .contentModificationDateKey, .creationDateKey, .fileResourceIdentifierKey,
+        .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
+    ]
+
+    /// Walks the personal folders without ever entering packages (apps, Photos/Music libraries, …).
+    /// Generated or dependency folders – never looked into.
+    static let skippedFolderNames: Set<String> = [
+        "node_modules", "pods", "carthage", "vendor", "venv", ".venv", "__pycache__", "site-packages",
+        "deriveddata", "build", ".build", "target", "dist", "out", "obj", "bin",
+    ]
+    /// Files or folders that mark a software project. Duplicates inside a project are part of it.
+    static let projectMarkers: Set<String> = [
+        ".git", ".svn", ".hg", "package.swift", "package.json", "cargo.toml", "go.mod", "pom.xml", "build.gradle",
+        "build.gradle.kts", "cmakelists.txt", "makefile", "pyproject.toml", "setup.py", "requirements.txt", "gemfile",
+        "composer.json", "projectsettings", "project.godot", "podfile",
+    ]
+    static let projectMarkerExtensions: Set<String> = ["xcodeproj", "xcworkspace", "sln", "uproject", "csproj"]
+
+    static func isProjectFolder(_ url: URL) -> Bool {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return false }
+        return names.contains { name in
+            let lower = name.lowercased()
+            return projectMarkers.contains(lower) || projectMarkerExtensions.contains((lower as NSString).pathExtension)
+        }
+    }
+
+    private func personalFiles(minSize: Int64, category: CleanCategory, result: inout CategoryResult,
+                               counter: ScanCounter, isCancelled: () -> Bool,
+                               skipProjects: Bool = false) -> [PersonalFile] {
+        var files: [PersonalFile] = []
+        let keys = Set(Self.personalKeys)
+        for root in category.roots {
+            let rootURL = home.appendingPathComponent(root.relativePath, isDirectory: true)
+            guard FileManager.default.fileExists(atPath: rootURL.path) else { continue }
+            if (try? FileManager.default.contentsOfDirectory(atPath: rootURL.path)) == nil {
+                result.accessDenied = true
+                continue
+            }
+            guard let enumerator = FileManager.default.enumerator(
+                at: rootURL, includingPropertiesForKeys: Self.personalKeys,
+                options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in true }) else { continue }
+            var seen = 0
+            for case let url as URL in enumerator {
+                seen += 1
+                if seen % 500 == 0 {
+                    counter.add(500)
+                    if isCancelled() { return files }
+                }
+                guard let v = try? url.resourceValues(forKeys: keys) else { continue }
+                if v.isPackage == true { continue }
+                if v.isDirectory == true {
+                    if Self.skippedFolderNames.contains(url.lastPathComponent.lowercased())
+                        || (skipProjects && Self.isProjectFolder(url)) {
+                        enumerator.skipDescendants()
+                    }
+                    continue
+                }
+                guard v.isRegularFile == true else { continue }
+                // Never read files that live only in iCloud – that would download them.
+                if v.isUbiquitousItem == true, v.ubiquitousItemDownloadingStatus != .current { continue }
+                let size = Int64(v.totalFileAllocatedSize ?? 0)
+                let length = Int64(v.fileSize ?? 0)
+                guard size >= minSize, length > 0 else { continue }
+                if Self.partialDownloadExtensions.contains(url.pathExtension.lowercased()) { continue }
+                files.append(PersonalFile(url: url, root: root.relativePath, size: size, length: length,
+                                          modified: v.contentModificationDate, created: v.creationDate,
+                                          fileID: v.fileResourceIdentifier.map { "\($0)" }))
+            }
+            counter.add(seen % 500)
+        }
+        return files
+    }
+
+    private func scanLargeFiles(_ category: CleanCategory, counter: ScanCounter,
+                                isCancelled: () -> Bool) -> CategoryResult {
+        var result = CategoryResult(category: category.id)
+        let relative = Self.relativeFormatter()
+        for file in personalFiles(minSize: options.largeFileBytes, category: category, result: &result,
+                                  counter: counter, isCancelled: isCancelled) {
+            if case .denied(let why) = safety.validate(file.url, for: category.id) {
+                result.skipped.append(SkippedItem(url: file.url, size: file.size, reason: why))
+                continue
+            }
+            let folder = (file.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+            let changed = file.modified.map { " · changed " + relative.localizedString(for: $0, relativeTo: now) } ?? ""
+            result.items.append(CleanItem(url: file.url, category: category.id, rootPath: file.root, size: file.size,
+                                          lastModified: file.modified, note: folder + changed, preselect: false))
+        }
+        result.items.sort { $0.size > $1.size }
+        return result
+    }
+
+    private func scanDuplicates(_ category: CleanCategory, counter: ScanCounter,
+                                isCancelled: @escaping () -> Bool) -> CategoryResult {
+        var result = CategoryResult(category: category.id)
+        let files = personalFiles(minSize: options.duplicateMinBytes, category: category, result: &result,
+                                  counter: counter, isCancelled: isCancelled, skipProjects: true)
+
+        // Same length is required; hard links to the same file are not duplicates.
+        var bySize: [Int64: [PersonalFile]] = [:]
+        for file in files { bySize[file.length, default: []].append(file) }
+        var groups: [[PersonalFile]] = bySize.values.compactMap { group in
+            var seenIDs = Set<String>()
+            let unique = group.filter { file in file.fileID.map { seenIDs.insert($0).inserted } ?? true }
+            return unique.count > 1 ? unique : nil
+        }
+        groups.sort { $0[0].length > $1[0].length }
+
+        // Hash candidates in parallel: a quick sample first, then the full content.
+        var confirmed = [[[PersonalFile]]](repeating: [], count: groups.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: groups.count) { i in
+            guard !isCancelled() else { return }
+            var sets: [[PersonalFile]] = []
+            let bySample = Dictionary(grouping: groups[i]) { Self.hash($0.url, sampleOnly: true) ?? UUID().uuidString }
+            for sampleGroup in bySample.values where sampleGroup.count > 1 {
+                let byFull = Dictionary(grouping: sampleGroup) { Self.hash($0.url, sampleOnly: false) ?? UUID().uuidString }
+                sets.append(contentsOf: byFull.values.filter { $0.count > 1 })
+            }
+            counter.add(groups[i].count)
+            lock.lock(); confirmed[i] = sets; lock.unlock()
+        }
+
+        for set in confirmed.flatMap({ $0 }) {
+            // Keep the oldest copy (then the shortest path) – it is never listed.
+            let sorted = set.sorted {
+                let a = $0.created ?? $0.modified ?? .distantFuture, b = $1.created ?? $1.modified ?? .distantFuture
+                return a != b ? a < b : $0.url.path.count < $1.url.path.count
+            }
+            let keep = sorted[0]
+            for copy in sorted.dropFirst() {
+                if case .denied(let why) = safety.validate(copy.url, for: category.id) {
+                    result.skipped.append(SkippedItem(url: copy.url, size: copy.size, reason: why))
+                    continue
+                }
+                let keptAt = (keep.url.path as NSString).abbreviatingWithTildeInPath
+                result.items.append(CleanItem(url: copy.url, category: category.id, rootPath: copy.root, size: copy.size,
+                                              lastModified: copy.modified, note: "Copy of \(keptAt) (kept)",
+                                              preselect: false, keepPath: keep.url.path))
+            }
+        }
+        result.items.sort { $0.size > $1.size }
+        return result
+    }
+
+    /// SHA-256 of the whole file, or of its first and last 64 KB when `sampleOnly`.
+    static func hash(_ url: URL, sampleOnly: Bool) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        let chunk = 1 << 20
+        if sampleOnly {
+            let sample = 64 * 1024
+            if let head = try? handle.read(upToCount: sample) { hasher.update(data: head) }
+            if let end = try? handle.seekToEnd(), end > UInt64(sample * 2) {
+                try? handle.seek(toOffset: end - UInt64(sample))
+                if let tail = try? handle.read(upToCount: sample) { hasher.update(data: tail) }
+            }
+        } else {
+            while true {
+                let more: Bool = autoreleasepool {
+                    guard let data = try? handle.read(upToCount: chunk), !data.isEmpty else { return false }
+                    hasher.update(data: data)
+                    return true
+                }
+                if !more { break }
+            }
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: Helpers
+
+    static let measureKeys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey,
+                                                 .fileAllocatedSizeKey, .contentModificationDateKey]
+
+    /// Allocated size on disk and newest modification date. Never follows symlinks.
+    /// Directories listed in `skipping` (absolute paths) are not entered.
+    public static func measure(_ url: URL, counter: ScanCounter? = nil,
+                               skipping: Set<String> = []) -> (size: Int64, newest: Date?) {
+        let keys = Set(measureKeys)
+        guard let values = try? url.resourceValues(forKeys: keys) else { return (0, nil) }
+        var newest = values.contentModificationDate
+        if values.isSymbolicLink == true { return (0, newest) }
+        if values.isDirectory != true {
+            counter?.add(1)
+            return (Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0), newest)
+        }
+        guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: measureKeys,
+                                                              options: [], errorHandler: { _, _ in true }) else {
+            return (0, newest)
+        }
+        var total: Int64 = 0
+        var seen = 0
+        for case let file as URL in enumerator {
+            seen += 1
+            if seen % 500 == 0 { counter?.add(500) }
+            guard let v = try? file.resourceValues(forKeys: keys) else { continue }
+            if let date = v.contentModificationDate, date > (newest ?? .distantPast) { newest = date }
+            if v.isDirectory == true {
+                if !skipping.isEmpty, skipping.contains(file.path) { enumerator.skipDescendants() }
+                continue
+            }
+            total += Int64(v.totalFileAllocatedSize ?? v.fileAllocatedSize ?? 0)
+        }
+        counter?.add(seen % 500)
+        return (total, newest)
+    }
+
+    static func relativeFormatter() -> RelativeDateTimeFormatter {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        f.locale = Locale(identifier: "en_US")
+        return f
+    }
+
+    static func isPermissionError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain && ns.code == NSFileReadNoPermissionError { return true }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.domain == NSPOSIXErrorDomain,
+           underlying.code == Int(EPERM) || underlying.code == Int(EACCES) { return true }
+        return false
+    }
+}
+
+/// Knows which apps are installed, including apps LaunchServices has not registered yet.
+public enum InstalledApps {
+    /// Bundle identifiers (lowercased) of apps in the usual application folders.
+    static func bundleIDs() -> Set<String> {
+        let fm = FileManager.default
+        var folders = ["/Applications", "/Applications/Utilities", "/System/Applications",
+                       "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        // Apps inside vendor folders, e.g. /Applications/Adobe Photoshop 2025/Adobe Photoshop 2025.app
+        for name in (try? fm.contentsOfDirectory(atPath: "/Applications")) ?? [] where !name.hasSuffix(".app") {
+            folders.append("/Applications/" + name)
+        }
+        var ids = Set<String>()
+        for folder in folders {
+            for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".app") {
+                if let id = Bundle(path: folder + "/" + name)?.bundleIdentifier { ids.insert(id.lowercased()) }
+            }
+        }
+        return ids
+    }
+
+    static func vendor(_ bundleID: String) -> String? {
+        let parts = bundleID.lowercased().split(separator: ".")
+        return parts.count >= 3 ? parts[0] + "." + parts[1] : nil
+    }
+
+    /// An entry counts as installed if macOS knows the app, it is in an application folder, or any
+    /// installed app comes from the same vendor (helpers like com.google.Keystone belong to Chrome).
+    public static func matcher(installed: Set<String>? = nil,
+                               launchServices: @escaping @Sendable (String) -> Bool = {
+                                   NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil
+                               }) -> @Sendable (String) -> Bool {
+        let ids = Set((installed ?? bundleIDs()).map { $0.lowercased() })
+        let vendors = Set(ids.compactMap(vendor))
+        return { id in
+            let lower = id.lowercased()
+            if ids.contains(lower) { return true }
+            if let v = vendor(lower), vendors.contains(v) { return true }
+            return launchServices(id)
+        }
+    }
+}

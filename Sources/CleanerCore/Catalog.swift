@@ -1,0 +1,266 @@
+import Foundation
+
+/// Every kind of item MacCleaner knows how to clean.
+/// Nothing outside the roots listed in `Catalog` can ever be removed (enforced by `SafetyGuard`).
+public enum CategoryID: String, CaseIterable, Sendable, Identifiable, Codable, Hashable {
+    case userCaches
+    case userLogs
+    case leftovers
+    case xcodeDerivedData
+    case simulatorCaches
+    case xcodeDeviceSupport
+    case devPackageCaches
+    case toolCleanups
+    case trash
+    case installers
+    case oldDownloads
+    case largeFiles
+    case duplicates
+
+    public var id: String { rawValue }
+}
+
+public enum CategoryKind: Sendable {
+    /// Regenerable data (caches, logs, build products) – direct children of each root.
+    case standard
+    /// Items already in the user's Trash.
+    case trash
+    /// .dmg / .pkg files in ~/Downloads.
+    case installers
+    /// Items in ~/Downloads that have not changed for a long time.
+    case oldDownloads
+    /// Data left behind by apps that are no longer installed.
+    case leftovers
+    /// Cleanups performed by a developer tool's own command (brew cleanup, …).
+    case tools
+    /// Big personal files (searched recursively).
+    case largeFiles
+    /// Identical copies of personal files (searched recursively).
+    case duplicates
+}
+
+/// A directory (relative to the home folder) whose children are cleanup candidates.
+public struct ScanRoot: Sendable, Hashable {
+    public let relativePath: String
+    /// Skip the whole root while one of these executables is running (matched by executable name).
+    public let blockingProcesses: [String]
+    /// Skip the whole root while a process whose command line contains one of these strings is running.
+    public let blockingArguments: [String]
+    /// Skip the whole root while an app with one of these bundle identifiers is running.
+    public let blockingBundleIDs: [String]
+    /// Skip individual entries that belong to a currently running app (e.g. ~/Library/Caches/com.google.Chrome).
+    public let checkOwningApp: Bool
+    /// Entries modified recently are listed but not pre-selected.
+    public let applyRecentRule: Bool
+    /// Found items may be pre-selected (only meaningful when the category pre-selects).
+    public let preselect: Bool
+
+    public init(_ relativePath: String,
+                blockingProcesses: [String] = [],
+                blockingArguments: [String] = [],
+                blockingBundleIDs: [String] = [],
+                checkOwningApp: Bool = false,
+                applyRecentRule: Bool = false,
+                preselect: Bool = true) {
+        self.relativePath = relativePath
+        self.blockingProcesses = blockingProcesses
+        self.blockingArguments = blockingArguments
+        self.blockingBundleIDs = blockingBundleIDs
+        self.checkOwningApp = checkOwningApp
+        self.applyRecentRule = applyRecentRule
+        self.preselect = preselect
+    }
+}
+
+public struct CleanCategory: Sendable, Identifiable, Hashable {
+    public let id: CategoryID
+    public let kind: CategoryKind
+    public let title: String
+    public let summary: String
+    public let safetyNote: String
+    public let symbol: String
+    public let roots: [ScanRoot]
+    /// Whether found items are selected automatically after a scan.
+    public let preselect: Bool
+    /// Items are always deleted permanently (moving Trash items to the Trash makes no sense).
+    public let alwaysPermanent: Bool
+    /// Personal files: always moved to the Trash (never deleted directly) and never pre-selected.
+    public let personal: Bool
+
+    init(id: CategoryID, kind: CategoryKind, title: String, summary: String, safetyNote: String, symbol: String,
+         roots: [ScanRoot], preselect: Bool, alwaysPermanent: Bool = false, personal: Bool = false) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.summary = summary
+        self.safetyNote = safetyNote
+        self.symbol = symbol
+        self.roots = roots
+        self.preselect = preselect && !personal
+        self.alwaysPermanent = alwaysPermanent
+        self.personal = personal
+    }
+
+    /// Folders macOS guards with a privacy prompt; scanning them may wait for the user to click "Allow".
+    public var touchesPrivacyProtectedFolders: Bool {
+        roots.contains { ["Downloads", "Desktop", "Documents", "Movies", "Music", "Pictures", ".Trash"].contains($0.relativePath) }
+    }
+
+    public static func == (lhs: CleanCategory, rhs: CleanCategory) -> Bool { lhs.id == rhs.id }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+public enum Catalog {
+    static let xcodeProcesses = ["xcodebuild", "swift-build", "swift-frontend", "ibtool", "actool"]
+    static let xcodeBundleIDs = ["com.apple.dt.Xcode"]
+    /// Folders searched for large and duplicate personal files.
+    public static let personalFolders = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"]
+
+    public static let all: [CleanCategory] = [
+        CleanCategory(
+            id: .userCaches, kind: .standard,
+            title: "App Caches",
+            summary: "Temporary files apps keep so they can load things faster. Apps rebuild them automatically whenever they need them again.",
+            safetyNote: "Caches of running apps, recently used caches and Apple system caches (iCloud, CloudKit, keychain helpers and other com.apple.* services) are never touched.",
+            symbol: "archivebox",
+            roots: [ScanRoot("Library/Caches", checkOwningApp: true, applyRecentRule: true)],
+            preselect: true),
+
+        CleanCategory(
+            id: .userLogs, kind: .standard,
+            title: "Log Files",
+            summary: "Diagnostic logs and crash reports written by apps. They are only useful for troubleshooting.",
+            safetyNote: "Logs that belong to a running app are skipped. System logs in /Library and /var are never touched.",
+            symbol: "doc.text",
+            roots: [ScanRoot("Library/Logs", checkOwningApp: true)],
+            preselect: true),
+
+        CleanCategory(
+            id: .leftovers, kind: .leftovers,
+            title: "App Leftovers",
+            summary: "Saved window state, web storage and support files of apps that are no longer installed on this Mac.",
+            safetyNote: "Only folders named after an app ID that macOS cannot find are listed. Application Support folders are never selected automatically – an app on an external drive may still need them.",
+            symbol: "puzzlepiece.extension",
+            roots: [
+                ScanRoot("Library/Saved Application State", checkOwningApp: true),
+                ScanRoot("Library/HTTPStorages", checkOwningApp: true),
+                ScanRoot("Library/Application Support", checkOwningApp: true, preselect: false),
+            ],
+            preselect: true),
+
+        CleanCategory(
+            id: .xcodeDerivedData, kind: .standard,
+            title: "Xcode Derived Data",
+            summary: "Intermediate build products and indexes. Xcode regenerates them on the next build.",
+            safetyNote: "Skipped completely while Xcode or a build is running. Your projects and Archives are never touched.",
+            symbol: "hammer",
+            roots: [ScanRoot("Library/Developer/Xcode/DerivedData",
+                             blockingProcesses: xcodeProcesses, blockingBundleIDs: xcodeBundleIDs,
+                             applyRecentRule: true)],
+            preselect: true),
+
+        CleanCategory(
+            id: .simulatorCaches, kind: .standard,
+            title: "Simulator Caches",
+            summary: "Runtime caches of the iOS / watchOS / visionOS Simulator. They are rebuilt automatically.",
+            safetyNote: "Skipped while the Simulator is running. Simulator devices and the data inside them are kept.",
+            symbol: "iphone",
+            roots: [ScanRoot("Library/Developer/CoreSimulator/Caches",
+                             blockingProcesses: ["simctl", "launchd_sim", "xcodebuild"],
+                             blockingBundleIDs: ["com.apple.iphonesimulator", "com.apple.dt.Xcode"],
+                             applyRecentRule: true)],
+            preselect: true),
+
+        CleanCategory(
+            id: .xcodeDeviceSupport, kind: .standard,
+            title: "Device Support Files",
+            summary: "Debug symbols Xcode copied from iPhones, iPads and Watches you connected. Xcode copies them again the next time you connect that device.",
+            safetyNote: "Not selected by default, because reconnecting a device means waiting a few minutes while Xcode copies them again.",
+            symbol: "cable.connector",
+            roots: ["iOS DeviceSupport", "watchOS DeviceSupport", "tvOS DeviceSupport", "visionOS DeviceSupport"].map {
+                ScanRoot("Library/Developer/Xcode/\($0)", blockingProcesses: xcodeProcesses, blockingBundleIDs: xcodeBundleIDs)
+            },
+            preselect: false),
+
+        CleanCategory(
+            id: .devPackageCaches, kind: .standard,
+            title: "Developer Package Caches",
+            summary: "Download caches of npm, Gradle, Cargo and pip. Packages are downloaded again when a project needs them.",
+            safetyNote: "Each cache is skipped while its tool is running. Installed packages and projects are never touched. (Homebrew, CocoaPods, SwiftPM and Yarn caches appear under App Caches.)",
+            symbol: "shippingbox",
+            roots: [
+                ScanRoot(".npm/_cacache", blockingProcesses: ["npm", "node", "npx", "yarn", "pnpm"]),
+                ScanRoot(".gradle/caches", blockingArguments: ["GradleDaemon", "GradleWrapperMain", "gradle-launcher"]),
+                ScanRoot(".cargo/registry/cache", blockingProcesses: ["cargo", "rustc", "rustup"]),
+                ScanRoot(".cache/pip", blockingProcesses: ["pip", "pip3"]),
+            ],
+            preselect: true),
+
+        CleanCategory(
+            id: .toolCleanups, kind: .tools,
+            title: "Developer Tool Cleanups",
+            summary: "Lets Homebrew, Docker, Xcode and Go clean up after themselves using their own official cleanup commands.",
+            safetyNote: "MacCleaner never deletes these files itself – it runs the tool's own command (for example “brew cleanup”). Docker only removes build cache and untagged images, never containers or volumes.",
+            symbol: "wrench.and.screwdriver",
+            roots: [],
+            preselect: true),
+
+        CleanCategory(
+            id: .trash, kind: .trash,
+            title: "Trash",
+            summary: "Files you already moved to the Trash.",
+            safetyNote: "Emptying the Trash is permanent, so it is never selected automatically.",
+            symbol: "trash",
+            roots: [ScanRoot(".Trash")],
+            preselect: false, alwaysPermanent: true),
+
+        CleanCategory(
+            id: .installers, kind: .installers,
+            title: "Installer Files",
+            summary: "Disk images (.dmg, .xip) and installer packages (.pkg) in your Downloads folder, usually not needed once the app is installed.",
+            safetyNote: "Never selected automatically – review them first. Mounted disk images and unfinished downloads are skipped.",
+            symbol: "square.and.arrow.down",
+            roots: [ScanRoot("Downloads")],
+            preselect: false),
+
+        CleanCategory(
+            id: .oldDownloads, kind: .oldDownloads,
+            title: "Old Downloads",
+            summary: "Items in your Downloads folder that have not changed for a long time.",
+            safetyNote: "These may be personal files: nothing is selected automatically and they are always moved to the Trash, never deleted directly.",
+            symbol: "clock.arrow.circlepath",
+            roots: [ScanRoot("Downloads")],
+            preselect: false, personal: true),
+
+        CleanCategory(
+            id: .largeFiles, kind: .largeFiles,
+            title: "Large Files",
+            summary: "The biggest files in Desktop, Documents, Downloads, Movies, Music and Pictures.",
+            safetyNote: "Personal files: nothing is selected automatically and they are always moved to the Trash. Photos, Music and Final Cut libraries and app bundles are never looked into.",
+            symbol: "doc.zipper",
+            roots: personalFolders.map { ScanRoot($0) },
+            preselect: false, personal: true),
+
+        CleanCategory(
+            id: .duplicates, kind: .duplicates,
+            title: "Duplicate Files",
+            summary: "Byte-for-byte identical copies of the same file in Desktop, Documents and Downloads.",
+            safetyNote: "The oldest copy is always kept and never listed. Copies are compared by content (SHA-256). Software projects, app-managed media folders (Movies, Music, Pictures) and build folders are never searched, because duplicates there are intentional.",
+            symbol: "doc.on.doc",
+            roots: ["Desktop", "Documents", "Downloads"].map { ScanRoot($0) },
+            preselect: false, personal: true),
+    ]
+
+    public static func category(_ id: CategoryID) -> CleanCategory {
+        all.first { $0.id == id }!
+    }
+
+    /// All directories MacCleaner is allowed to remove children from.
+    public static var allRootPaths: [String] {
+        Array(Set(all.flatMap { $0.roots.map(\.relativePath) })).sorted()
+    }
+
+    public static func root(_ relativePath: String, in category: CategoryID) -> ScanRoot? {
+        self.category(category).roots.first { $0.relativePath == relativePath }
+    }
+}

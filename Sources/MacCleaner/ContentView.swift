@@ -1,0 +1,202 @@
+import SwiftUI
+import CleanerCore
+
+extension CategoryID {
+    var tint: Color {
+        switch self {
+        case .userCaches: return .blue
+        case .userLogs: return .gray
+        case .leftovers: return .mint
+        case .xcodeDerivedData: return .indigo
+        case .simulatorCaches: return .teal
+        case .xcodeDeviceSupport: return .purple
+        case .devPackageCaches: return .brown
+        case .toolCleanups: return .cyan
+        case .trash: return .red
+        case .installers: return .orange
+        case .oldDownloads: return .green
+        case .largeFiles: return .pink
+        case .duplicates: return .yellow
+        }
+    }
+}
+
+struct ContentView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 250, ideal: 270, max: 340)
+        } detail: {
+            // A NavigationStack gives the detail column a stable root view.
+            NavigationStack {
+                Group {
+                    switch model.pane ?? .overview {
+                    case .overview:
+                        OverviewView()
+                    case .category(let id):
+                        CategoryDetailView(category: Catalog.category(id))
+                    case .spaceLens:
+                        SpaceLensView()
+                    case .history:
+                        HistoryView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if model.isScanning {
+                    Button { model.cancelScan() } label: {
+                        Label("Stop Scan", systemImage: "stop.circle").labelStyle(.titleAndIcon)
+                    }
+                } else {
+                    Button { model.scan() } label: {
+                        Label(model.hasScanned ? "Scan Again" : "Scan", systemImage: "magnifyingglass")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.isCleaning)
+                    .help("Scan for files that can be removed safely")
+                }
+                Button { model.showConfirm = true } label: {
+                    Label(model.selection.isEmpty ? "Clean" : "Clean \(model.selectedBytes.formattedBytes)",
+                          systemImage: "sparkles")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.selection.isEmpty || model.isScanning || model.isCleaning)
+            }
+        }
+        .sheet(isPresented: $model.showConfirm) {
+            ConfirmCleanView()
+        }
+        .sheet(item: $model.outcome) { outcome in
+            ResultView(outcome: outcome)
+        }
+        .overlay {
+            if model.isCleaning {
+                CleaningOverlay(progress: model.cleanProgress)
+            }
+        }
+        .frame(minWidth: 900, minHeight: 600)
+    }
+}
+
+// MARK: Sidebar
+
+struct SidebarView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        List(selection: $model.pane) {
+            Label("Overview", systemImage: "gauge.with.dots.needle.33percent")
+                .tag(Pane.overview)
+            Section("Cleanup") {
+                ForEach(Catalog.all.filter { !$0.personal }) { category in
+                    CategoryRow(category: category)
+                        .tag(Pane.category(category.id))
+                }
+            }
+            Section("Your Files – review only") {
+                ForEach(Catalog.all.filter(\.personal)) { category in
+                    CategoryRow(category: category)
+                        .tag(Pane.category(category.id))
+                }
+            }
+            Section("Tools") {
+                Label("Space Lens", systemImage: "chart.pie")
+                    .tag(Pane.spaceLens)
+                Label("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                    .tag(Pane.history)
+            }
+        }
+        .listStyle(.sidebar)
+    }
+}
+
+struct CategoryRow: View {
+    @EnvironmentObject var model: AppModel
+    let category: CleanCategory
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SelectionBox(state: model.selectionState(category.id)) { model.toggleCategory(category.id) }
+                .disabled(model.items(category.id).isEmpty || model.isCleaning)
+            Image(systemName: category.symbol)
+                .foregroundStyle(category.id.tint)
+                .frame(width: 18)
+            Text(category.title)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if model.permissionWaitCategories.contains(category.id) {
+                Image(systemName: "hand.raised.fill")
+                    .foregroundStyle(.orange)
+                    .help("Waiting for you to allow access in a macOS dialog")
+            } else if model.isScanning(category.id) {
+                ProgressView().controlSize(.small)
+            } else if let result = model.results[category.id] {
+                Text(result.totalSize.formattedBytes)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct SelectionBox: View {
+    let state: SelectionState
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: state == .all ? "checkmark.square.fill" : state == .some ? "minus.square.fill" : "square")
+                .foregroundStyle(state == .none ? Color.secondary : Color.accentColor)
+                .font(.system(size: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(state == .all ? "Deselect category" : "Select category")
+    }
+}
+
+/// Shown while a scan is stuck behind a macOS privacy dialog.
+struct PermissionWaitBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if !model.permissionWaitCategories.isEmpty {
+            let names = model.permissionWaitCategories.map { Catalog.category($0).title }.joined(separator: ", ")
+            HStack(spacing: 12) {
+                Image(systemName: "hand.raised.fill").font(.title2).foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Waiting for your permission").font(.headline)
+                    Text("macOS is asking whether MacCleaner may read one of your folders (\(names)). Look for the dialog and click “Allow” – the other categories keep scanning meanwhile.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(16)
+            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
+
+struct CleaningOverlay: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.black.opacity(0.25)).ignoresSafeArea()
+            VStack(spacing: 14) {
+                ProgressView(value: progress)
+                    .frame(width: 260)
+                Text("Cleaning… \(Int(progress * 100))%")
+                    .font(.headline)
+            }
+            .padding(28)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+}
