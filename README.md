@@ -34,6 +34,7 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | <img src="docs/screenshots/welcome.png" width="400" alt="Welcome"> | **A friendly start.** On first launch MacCleaner explains what it does and why it is safe, and offers the optional Full Disk Access step. |
 | | **Uninstaller.** Pick an app to see it together with everything it created: caches, settings, saved state, logs, its data folder and big hidden folders such as LM Studio's AI models. Review the list, then move it all to the Trash in one step; you can put it back from History. Apps that are running can't be uninstalled, and Apple apps are never listed. |
 | | **Space Lens.** Find out where your disk space went: browse any folder sorted by size, and double-click to go deeper. Space Lens only reads and never deletes. |
+| | **Feels at home on macOS.** A native SwiftUI app in dark and light mode, with VoiceOver labels throughout, a sidebar that always fits the window, and the menu bar item for a quick look at free space. |
 
 ### What it can clean
 
