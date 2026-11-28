@@ -35,7 +35,7 @@ struct MacCleanerApp: App {
             ContentView()
                 .environmentObject(model)
         }
-        .defaultSize(width: 1080, height: 720)
+        .defaultSize(width: 1120, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Cleanup") {

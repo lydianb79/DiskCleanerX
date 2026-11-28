@@ -21,8 +21,6 @@ public enum CategoryID: String, CaseIterable, Sendable, Identifiable, Codable, H
     case hiddenData
     /// Files of one app being uninstalled (not part of a normal scan).
     case uninstall
-    /// Your own files moved to the Trash from Space Lens (not part of a normal scan).
-    case spaceLens
 
     public var id: String { rawValue }
 }
@@ -303,7 +301,7 @@ public enum Catalog {
 
     /// Categories that are not part of a normal scan.
     public static let special: [CleanCategory] = [
-        spaceLensCategory,
+
         CleanCategory(
             id: .uninstall, kind: .uninstall,
             title: "Uninstall",
@@ -317,12 +315,6 @@ public enum Catalog {
 
     static var every: [CleanCategory] { all + special }
 
-    /// Folders Space Lens may move your own files to the Trash from.
-    public static let spaceLensCategory = CleanCategory(
-        id: .spaceLens, kind: .largeFiles,
-        title: "Space Lens", summary: "Your own files, moved to the Trash from Space Lens.",
-        safetyNote: "Only inside Desktop, Documents, Downloads, Movies, Music and Pictures; always to the Trash.",
-        symbol: "chart.pie", roots: personalFolders.map { ScanRoot($0) }, preselect: false, personal: true)
 
     public static func category(_ id: CategoryID) -> CleanCategory {
         every.first { $0.id == id }!

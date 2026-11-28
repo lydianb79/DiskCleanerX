@@ -19,7 +19,6 @@ extension CategoryID {
         case .duplicates: return .yellow
         case .webCaches: return .teal
         case .installerImages: return .orange
-        case .spaceLens: return .purple
         case .hiddenData: return .purple
         case .uninstall: return .red
         }
@@ -90,7 +89,7 @@ struct ContentView: View {
                 CleaningOverlay(progress: model.cleanProgress)
             }
         }
-        .frame(minWidth: 900, minHeight: 600)
+        .frame(minWidth: 960, minHeight: 700)
     }
 }
 
@@ -127,6 +126,8 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        // Compact rows so every category and tool fits without scrolling.
+        .environment(\.sidebarRowSize, .small)
     }
 }
 

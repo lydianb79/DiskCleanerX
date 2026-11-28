@@ -97,32 +97,6 @@ final class SystemDataTests: XCTestCase {
         XCTAssertEqual(runtimes.last?.deletable, false)
     }
 
-    // MARK: Space Lens
-
-    func testTreemapFillsTheRectProportionally() {
-        let values: [Double] = [50, 25, 15, 10]
-        let rect = CGRect(x: 0, y: 0, width: 400, height: 200)
-        let tiles = SpaceLens.treemap(values, in: rect)
-        let total = tiles.reduce(0.0) { $0 + Double($1.width * $1.height) }
-        XCTAssertEqual(total, 80_000, accuracy: 1)
-        for (value, tile) in zip(values, tiles) {
-            XCTAssertEqual(Double(tile.width * tile.height), value / 100 * 80_000, accuracy: 1)
-            XCTAssertTrue(rect.insetBy(dx: -0.01, dy: -0.01).contains(tile))
-        }
-        XCTAssertEqual(SpaceLens.treemap([], in: rect), [])
-    }
-
-    func testSpaceLensMayOnlyTrashYourOwnFiles() {
-        let guardian = SafetyGuard(home: home)
-        XCTAssertTrue(guardian.validate(url("Documents/Projects/video.mov"), for: .spaceLens).isAllowed)
-        XCTAssertTrue(guardian.validate(url("Documents/Projects"), for: .spaceLens).isAllowed)
-        XCTAssertFalse(guardian.validate(url("Documents"), for: .spaceLens).isAllowed, "never a whole personal folder")
-        XCTAssertFalse(guardian.validate(url("Library/Caches/com.example.app"), for: .spaceLens).isAllowed)
-        XCTAssertFalse(guardian.validate(url(".ssh"), for: .spaceLens).isAllowed)
-        XCTAssertEqual(SpaceLens.personalRoot(of: url("Documents/Projects/video.mov"), home: home), "Documents")
-        XCTAssertNil(SpaceLens.personalRoot(of: url("Library/Caches"), home: home))
-    }
-
     // MARK: System Data
 
     func testSystemDataReportMeasuresKnownLocations() {
