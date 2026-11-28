@@ -30,7 +30,8 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | <img src="docs/screenshots/category.png" width="400" alt="Category detail"> | **Review every item.** Each category explains what it is and why it is safe, and lists every item with its size. Recently used items are never selected automatically, and anything skipped for safety is shown with the reason. |
 | <img src="docs/screenshots/confirm.png" width="400" alt="Confirmation"> | **Nothing happens without confirmation.** You see exactly what will be removed. By default everything goes to the Trash, so it can be undone, and History can put items back. |
 | <img src="docs/screenshots/spacelens.png" width="400" alt="Space Lens"> | **Space Lens.** Find out where your disk space went: browse any folder sorted by size, and double-click to go deeper. Space Lens only reads and never deletes. |
-| <img src="docs/screenshots/menubar.png" width="220" alt="Menu bar"> | **Menu bar.** Free space at a glance, a warning (and an optional notification) when space runs low, and quick access to Scan and Space Lens. |
+| <img src="docs/screenshots/menubar.png" width="220" alt="Menu bar"> | **Menu bar & Quick Clean.** Free space at a glance, a warning (and an optional notification) when space runs low, and **Quick Clean**: one click finds only the safe items a scan would select anyway – never your own files – and cleans them after one confirmation. |
+| | **What is "System Data"?** A built-in screen that measures what macOS lumps into *System Data* – Docker's disk, purgeable space, app virtual machines, hidden folders, App Support, iCloud copies, Time Machine snapshots and more – explains each part and takes you to the matching cleanup. |
 | | **Uninstaller.** Pick an app to see it together with everything it created: caches, settings, saved state, logs, its data folder and big hidden folders such as LM Studio's AI models. Review the list, then move it all to the Trash in one step; you can put it back from History. Apps that are running can't be uninstalled, and Apple apps are never listed. |
 | | **In use right now.** If something can't be cleaned because an app is using it (for example `~/.lmstudio` while LM Studio runs), it isn't hidden: you see its size and a **Quit &lt;App&gt;** button. MacCleaner asks the app to quit normally, then scans again. |
 
@@ -39,15 +40,17 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | Category | Where (inside your home folder) | Selected automatically |
 |---|---|---|
 | App Caches | `~/Library/Caches/*` | yes, unless used in the last 24 h |
+| App Web Caches | `Cache`, `Code Cache`, `GPUCache` … inside Application Support of web-based apps (Slack, Discord, VS Code, Claude …) | yes, unless the app is running |
 | Log Files | `~/Library/Logs/*` | yes |
 | App Leftovers | saved state, web storage and support files of **uninstalled** apps, including plain-named folders like `Application Support/LM Studio` | saved state and web storage only |
 | Xcode Derived Data | `~/Library/Developer/Xcode/DerivedData/*` | yes, unless used recently |
 | Simulator Caches | `~/Library/Developer/CoreSimulator/Caches/*` | yes, unless used recently |
 | Device Support Files | `~/Library/Developer/Xcode/*OS DeviceSupport/*` | no |
 | Developer Package Caches | npm, Gradle, Cargo, pip download caches | yes |
-| Developer Tool Cleanups | `brew cleanup`, `xcrun simctl delete unavailable`, Docker build cache & unused images (`docker builder prune --all`, `docker image prune --all`), `go clean -modcache` | Homebrew, Simulators & Docker build cache |
+| Developer Tool Cleanups | `brew cleanup`, `xcrun simctl delete unavailable`, Simulator runtimes (`xcrun simctl runtime delete`, opt-in), Docker build cache & unused images (`docker builder prune --all`, `docker image prune --all`), `go clean -modcache` | Homebrew, Simulators & Docker build cache |
 | Trash | `~/.Trash` (needs Full Disk Access) | no |
 | Installer Files | `.dmg` / `.pkg` / `.xip` in Downloads | no |
+| VM & OS Installer Images | Windows ISOs downloaded by Parallels, iPhone/iPad software updates | no |
 | **Your files – review only:** Old Downloads, Large Files, Duplicate Files | Downloads, Desktop, Documents, Movies, Music, Pictures | **never** |
 | **Hidden App & AI Data** (review only) | known big hidden folders: LM Studio and Ollama models, Hugging Face / PyTorch / Whisper caches, Android SDK & emulators, Maven, NuGet, Bun, CocoaPods, VS Code & Cursor extensions, pyenv, nvm, rustup, Conda. Each shows whether its app or tool is still installed | **never** |
 
@@ -56,6 +59,8 @@ You can also add **Exclusions** in Settings: files or folders MacCleaner must ne
 **Docker:** its build cache and images live inside Docker Desktop's virtual disk, so they can only be measured and cleared while Docker is running. If it isn't, MacCleaner shows a banner with an **Open Docker Desktop** button. MacCleaner starts Docker, waits for its engine and scans that category again automatically. Containers and volumes (your databases) are never touched.
 
 ## Understanding "System Data"
+
+MacCleaner's **System Data** screen (Tools → System Data) measures this for your Mac. The table below is the short version.
 
 In **System Settings → General → Storage**, macOS puts everything it can't put into another category under **System Data**. That's why it is often surprisingly large. Typical contents, and what to do about them:
 
@@ -89,7 +94,7 @@ The Storage panel recalculates slowly. After a cleanup the System Data figure ma
 * **No root.** No administrator password and no privileged helper. MacCleaner runs with your normal user rights, so it cannot modify the system.
 * **Deliberately not included:** removing "language files" from apps (this breaks code signatures), iOS backups, Mail data and Time Machine snapshots.
 
-The safety rules are covered by 43 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
+The safety rules are covered by 50 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
 
 ## Install
 
