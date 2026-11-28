@@ -5,6 +5,7 @@ enum Pane: Hashable {
     case overview
     case category(CategoryID)
     case spaceLens
+    case uninstaller
     case history
 }
 

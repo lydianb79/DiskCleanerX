@@ -119,7 +119,19 @@ public struct SafetyGuard: Sendable {
         guard Self.isStrictlyInside(candidate, homePath) else {
             return .denied("Outside your home folder")
         }
-        guard let root = rootPaths.first(where: { Self.isStrictlyInside(candidate, $0) }) else {
+        // Either a child of one of the category's roots, or exactly one of its listed whole folders.
+        let exactItems = category.map { Catalog.category($0).exactItems } ?? []
+        let isExactItem = exactItems.contains { rel in
+            let folder = (rel as NSString).deletingLastPathComponent
+            guard let resolvedParent = Self.canonical(folder.isEmpty ? homePath : homePath + "/" + folder) else { return false }
+            return (resolvedParent + "/" + (rel as NSString).lastPathComponent).lowercased() == lower
+        }
+        let root: String
+        if let match = rootPaths.first(where: { Self.isStrictlyInside(candidate, $0) }) {
+            root = match
+        } else if isExactItem {
+            root = homePath
+        } else {
             return .denied("Not in an approved cleanup location")
         }
         if let excluded = exclusions.first(where: {
@@ -139,7 +151,7 @@ public struct SafetyGuard: Sendable {
         if components.dropLast().contains(where: { $0.hasSuffix(".app") }) {
             return .denied("Inside an app bundle")
         }
-        if Self.isStrictlyInside(root, libraryPath) || root.lowercased() == libraryPath.lowercased(),
+        if !isExactItem, Self.isStrictlyInside(root, libraryPath) || root.lowercased() == libraryPath.lowercased(),
            let first = components.first, first.hasPrefix("com.apple."),
            !Self.allowedAppleItems.contains(first.replacingOccurrences(of: ".savedstate", with: "")) {
             return .denied("Apple system data")
@@ -155,6 +167,36 @@ public struct SafetyGuard: Sendable {
            let parentDev = parentAttrs[.systemNumber] as? NSNumber,
            dev != parentDev {
             return .denied("Mount point or different volume")
+        }
+        return .allowed
+    }
+
+    /// Strict check for moving an app bundle to the Trash (uninstaller only):
+    /// it must be a real `.app` directly in /Applications or ~/Applications (or one vendor folder below),
+    /// must not be an Apple app or MacCleaner itself, and must not be excluded.
+    public func validateAppBundle(_ url: URL) -> SafetyVerdict {
+        guard url.isFileURL, url.pathExtension.lowercased() == "app" else { return .denied("Not an app") }
+        guard let parent = Self.canonical(url.deletingLastPathComponent().path) else {
+            return .denied("Location no longer exists")
+        }
+        let candidate = parent + "/" + url.lastPathComponent
+        let appFolders = ["/applications", (homePath + "/Applications").lowercased()]
+        let grandparent = (parent as NSString).deletingLastPathComponent.lowercased()
+        let inAppFolder = appFolders.contains(parent.lowercased())
+            || (appFolders.contains(grandparent) && !parent.lowercased().hasSuffix(".app"))
+        guard inAppFolder else { return .denied("Only apps in Applications can be uninstalled") }
+
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: candidate) else { return .denied("App no longer exists") }
+        guard (attrs[.type] as? FileAttributeType) == .typeDirectory else { return .denied("Not an app bundle") }
+        guard let bundleID = Bundle(path: candidate)?.bundleIdentifier else { return .denied("App has no identifier") }
+        if bundleID.lowercased().hasPrefix("com.apple.") { return .denied("Apple apps cannot be removed") }
+        if bundleID == Bundle.main.bundleIdentifier || bundleID == "local.maccleaner.app" {
+            return .denied("MacCleaner cannot remove itself")
+        }
+        let lower = candidate.lowercased()
+        if let excluded = exclusions.first(where: { lower == $0.lowercased() || Self.isStrictlyInside(candidate, $0) }) {
+            return .denied("Excluded in Settings (\((excluded as NSString).abbreviatingWithTildeInPath))")
         }
         return .allowed
     }

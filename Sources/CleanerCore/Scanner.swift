@@ -14,13 +14,16 @@ public struct CleanItem: Sendable, Identifiable, Hashable {
     public let keepPath: String?
     /// For tool cleanups: the command to run instead of deleting `url`.
     public let action: ToolAction?
+    /// For the uninstaller: the app these files belong to (removal is refused while it runs).
+    public let ownerBundleID: String?
     private let displayName: String?
 
     public var name: String { displayName ?? url.lastPathComponent }
 
     public init(url: URL, category: CategoryID, rootPath: String, size: Int64, lastModified: Date?,
                 note: String?, preselect: Bool, keepPath: String? = nil, displayName: String? = nil,
-                action: ToolAction? = nil) {
+                action: ToolAction? = nil, ownerBundleID: String? = nil) {
+        self.ownerBundleID = ownerBundleID
         self.url = url
         self.category = category
         self.rootPath = rootPath
@@ -101,6 +104,7 @@ public struct DiskScanner: Sendable {
     let mountedImages: Set<String>
     let now: Date
     let isInstalled: @Sendable (String) -> Bool
+    let isInstalledName: @Sendable (String) -> Bool
 
     static let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "xip"]
     static let partialDownloadExtensions: Set<String> = ["download", "crdownload", "part", "partial", "opdownload"]
@@ -110,7 +114,8 @@ public struct DiskScanner: Sendable {
                 options: ScanOptions = ScanOptions(),
                 mountedImages: Set<String>? = nil,
                 now: Date = Date(),
-                isInstalled: (@Sendable (String) -> Bool)? = nil) {
+                isInstalled: (@Sendable (String) -> Bool)? = nil,
+                isInstalledName: (@Sendable (String) -> Bool)? = nil) {
         self.home = home
         self.safety = SafetyGuard(home: home, exclusions: options.exclusions)
         self.running = running
@@ -118,6 +123,7 @@ public struct DiskScanner: Sendable {
         self.mountedImages = mountedImages ?? Shell.mountedImagePaths()
         self.now = now
         self.isInstalled = isInstalled ?? InstalledApps.matcher()
+        self.isInstalledName = isInstalledName ?? InstalledApps.nameMatcher()
     }
 
     public func scan(_ category: CleanCategory, counter: ScanCounter = ScanCounter(),
@@ -129,6 +135,10 @@ public struct DiskScanner: Sendable {
             return scanLargeFiles(category, counter: counter, isCancelled: isCancelled)
         case .duplicates:
             return scanDuplicates(category, counter: counter, isCancelled: isCancelled)
+        case .hiddenData:
+            return scanHiddenData(category, counter: counter)
+        case .uninstall:
+            return CategoryResult(category: category.id)   // filled by the uninstaller, not by a scan
         default:
             return scanChildren(category, counter: counter, isCancelled: isCancelled)
         }
@@ -173,7 +183,14 @@ public struct DiskScanner: Sendable {
                 case .installers where !Self.installerExtensions.contains(ext): continue
                 case .oldDownloads where Self.installerExtensions.contains(ext): continue
                 case .leftovers:
-                    guard let bundleID = Self.bundleIdentifier(fromEntry: name), !isInstalled(bundleID) else { continue }
+                    if let bundleID = Self.bundleIdentifier(fromEntry: name) {
+                        guard !isInstalled(bundleID) else { continue }
+                    } else {
+                        // Plain names ("LM Studio") only count with clear evidence: the folder has the typical
+                        // structure of a web-based app, and no installed or running app carries that name.
+                        guard root.relativePath == "Library/Application Support", !isInstalledName(name),
+                              Self.looksLikeAppData(child) else { continue }
+                    }
                 default: break
                 }
 
@@ -228,8 +245,11 @@ public struct DiskScanner: Sendable {
                     note = "Used \(relative.localizedString(for: newest, relativeTo: now)) – not selected automatically"
                 }
             case .leftovers:
-                let id = Self.bundleIdentifier(fromEntry: child.lastPathComponent) ?? child.lastPathComponent
-                note = "App not installed (\(id))"
+                if let id = Self.bundleIdentifier(fromEntry: child.lastPathComponent) {
+                    note = "App not installed (\(id))"
+                } else {
+                    note = "No app named “\(child.lastPathComponent)” is installed"
+                }
                 if !preselect { note! += " – review before removing" }
             case .oldDownloads:
                 let added = (try? child.resourceValues(forKeys: [.addedToDirectoryDateKey]))?.addedToDirectoryDate
@@ -249,6 +269,67 @@ public struct DiskScanner: Sendable {
         }
         result.items.sort { $0.size > $1.size }
         result.skipped.sort { ($0.size ?? 0) > ($1.size ?? 0) }
+        return result
+    }
+
+    /// Typical contents of a Chromium/Electron app's data folder – evidence that a plain-named folder belongs to an app.
+    static let appDataMarkers: Set<String> = [
+        "local storage", "session storage", "gpucache", "code cache", "cookies", "indexeddb", "blob_storage",
+        "network", "crashpad", "dawncache", "dawnwebgpucache", "shared dictionary", "service worker", "preferences",
+    ]
+
+    static func looksLikeAppData(_ url: URL) -> Bool {
+        let names = Set(((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).map { $0.lowercased() })
+        return names.intersection(appDataMarkers).count >= 3
+    }
+
+    // MARK: Hidden app & AI data
+
+    private func scanHiddenData(_ category: CleanCategory, counter: ScanCounter) -> CategoryResult {
+        var result = CategoryResult(category: category.id)
+        let present = KnownDataFolders.all.filter {
+            FileManager.default.fileExists(atPath: home.appendingPathComponent($0.path).path)
+        }
+        var sizes = [Int64](repeating: 0, count: present.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: present.count) { i in
+            let size = Self.measure(home.appendingPathComponent(present[i].path), counter: counter).size
+            lock.lock(); sizes[i] = size; lock.unlock()
+        }
+        for (folder, size) in zip(present, sizes) {
+            let url = home.appendingPathComponent(folder.path)
+            let label = "\(folder.title)  ·  ~/\(folder.path)"
+            if case .denied(let why) = safety.validate(url, for: category.id) {
+                result.skipped.append(SkippedItem(url: url, size: size, reason: why, displayName: label))
+                continue
+            }
+            let root = ScanRoot(folder.path, blockingProcesses: folder.blockingProcesses,
+                                blockingBundleIDs: folder.blockingBundleIDs)
+            if let why = InUsePolicy.reason(entryName: "", root: root, running: running) {
+                result.skipped.append(SkippedItem(url: url, size: size, reason: why, displayName: label))
+                continue
+            }
+            guard size >= 10_000_000 else { continue }
+            let note: String
+            switch folder.owner {
+            case .app(let ids, let names):
+                let installed = ids.contains(where: isInstalled) || names.contains(where: isInstalledName)
+                let app = names.first ?? folder.title
+                note = installed ? "Used by \(app) – \(folder.contents)"
+                                 : "\(app) is not installed – leftover \(folder.contents)"
+            case .tool(let executables):
+                let installed = executables.contains { KnownDataFolders.toolExists($0, home: home) }
+                note = installed ? "Used by \(executables[0]) – \(folder.contents)"
+                                 : "\(executables[0]) not found – leftover \(folder.contents)"
+            case .selfContained(let tool):
+                note = "Removing it uninstalls \(tool) – \(folder.contents)"
+            case .sharedCache:
+                note = folder.contents.prefix(1).uppercased() + folder.contents.dropFirst()
+            }
+            result.items.append(CleanItem(url: url, category: category.id, rootPath: "", size: size, lastModified: nil,
+                                          note: note, preselect: false, displayName: label))
+        }
+        result.items.sort { $0.size > $1.size }
         return result
     }
 
@@ -520,6 +601,47 @@ public enum InstalledApps {
             }
         }
         return ids
+    }
+
+    /// Lowercased letters and digits only: "INAV Configurator" == "inav-configurator".
+    static func normalize(_ name: String) -> String {
+        String(name.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    /// Names of installed and running apps (CFBundleName, display name, file name, executable), normalized.
+    static func appNames() -> Set<String> {
+        var names = Set<String>()
+        let fm = FileManager.default
+        var folders = ["/Applications", "/Applications/Utilities", "/System/Applications",
+                       "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        for name in (try? fm.contentsOfDirectory(atPath: "/Applications")) ?? [] where !name.hasSuffix(".app") {
+            folders.append("/Applications/" + name)
+        }
+        for folder in folders {
+            for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".app") {
+                guard let bundle = Bundle(path: folder + "/" + name) else { continue }
+                let info = bundle.infoDictionary ?? [:]
+                for n in [info["CFBundleName"] as? String, info["CFBundleDisplayName"] as? String,
+                          info["CFBundleExecutable"] as? String, String(name.dropLast(4))].compactMap({ $0 }) {
+                    names.insert(normalize(n))
+                }
+            }
+        }
+        for app in NSWorkspace.shared.runningApplications {
+            if let n = app.localizedName { names.insert(normalize(n)) }
+        }
+        return names.filter { !$0.isEmpty }
+    }
+
+    /// A folder name counts as belonging to an installed app if it equals an app's name, or one is a prefix of
+    /// the other ("Docker Desktop" ↔ "Docker"). Errs on the side of "installed".
+    public static func nameMatcher(installed: Set<String>? = nil) -> @Sendable (String) -> Bool {
+        let names = (installed ?? appNames()).map(normalize).filter { !$0.isEmpty }
+        return { folder in
+            let n = normalize(folder)
+            guard !n.isEmpty else { return true }
+            return names.contains { $0 == n || ($0.count >= 4 && n.count >= 4 && ($0.hasPrefix(n) || n.hasPrefix($0))) }
+        }
     }
 
     static func vendor(_ bundleID: String) -> String? {

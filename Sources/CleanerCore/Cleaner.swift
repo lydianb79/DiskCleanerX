@@ -84,7 +84,19 @@ public struct Cleaner: Sendable {
                 continue
             }
 
-            if case .denied(let why) = safety.validate(item.url, for: item.category) { refuse(item, why); continue }
+            let isAppBundle = item.category == .uninstall && item.rootPath == Uninstaller.appBundleRoot
+            let verdict = isAppBundle ? safety.validateAppBundle(item.url) : safety.validate(item.url, for: item.category)
+            if case .denied(let why) = verdict { refuse(item, why); continue }
+            if let owner = item.ownerBundleID, running.bundleIDs.contains(owner.lowercased()) {
+                refuse(item, "The app is running – quit it first"); continue
+            }
+            if item.category == .hiddenData || item.category == .uninstall,
+               let known = KnownDataFolders.all.first(where: { home.appendingPathComponent($0.path).path == item.url.path }),
+               let why = InUsePolicy.reason(entryName: "", root: ScanRoot(known.path, blockingProcesses: known.blockingProcesses,
+                                                                         blockingBundleIDs: known.blockingBundleIDs),
+                                            running: running) {
+                refuse(item, why); continue
+            }
             if let root = Catalog.root(item.rootPath, in: item.category),
                let why = InUsePolicy.reason(entryName: item.name, root: root, running: running) {
                 refuse(item, why); continue

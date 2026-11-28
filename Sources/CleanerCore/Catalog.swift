@@ -16,6 +16,9 @@ public enum CategoryID: String, CaseIterable, Sendable, Identifiable, Codable, H
     case oldDownloads
     case largeFiles
     case duplicates
+    case hiddenData
+    /// Files of one app being uninstalled (not part of a normal scan).
+    case uninstall
 
     public var id: String { rawValue }
 }
@@ -37,6 +40,10 @@ public enum CategoryKind: Sendable {
     case largeFiles
     /// Identical copies of personal files (searched recursively).
     case duplicates
+    /// Known big data folders of apps and developer tools (e.g. ~/.lmstudio), measured as a whole.
+    case hiddenData
+    /// Everything belonging to one app the user chose to uninstall.
+    case uninstall
 }
 
 /// A directory (relative to the home folder) whose children are cleanup candidates.
@@ -86,9 +93,13 @@ public struct CleanCategory: Sendable, Identifiable, Hashable {
     public let alwaysPermanent: Bool
     /// Personal files: always moved to the Trash (never deleted directly) and never pre-selected.
     public let personal: Bool
+    /// Specific whole folders (relative to home) this category may remove – in addition to children of `roots`.
+    public let exactItems: [String]
 
     init(id: CategoryID, kind: CategoryKind, title: String, summary: String, safetyNote: String, symbol: String,
-         roots: [ScanRoot], preselect: Bool, alwaysPermanent: Bool = false, personal: Bool = false) {
+         roots: [ScanRoot], preselect: Bool, alwaysPermanent: Bool = false, personal: Bool = false,
+         exactItems: [String] = []) {
+        self.exactItems = exactItems
         self.id = id
         self.kind = kind
         self.title = title
@@ -249,15 +260,45 @@ public enum Catalog {
             symbol: "doc.on.doc",
             roots: ["Desktop", "Documents", "Downloads"].map { ScanRoot($0) },
             preselect: false, personal: true),
+
+        CleanCategory(
+            id: .hiddenData, kind: .hiddenData,
+            title: "Hidden App & AI Data",
+            summary: "Big hidden folders of apps and developer tools in your home folder – AI models (LM Studio, Ollama, Hugging Face), SDKs, toolchains and extensions.",
+            safetyNote: "Only a fixed list of known folders is measured, and each shows whether its app or tool is still installed. Nothing is selected automatically and everything goes to the Trash – these folders can hold models or environments you still want.",
+            symbol: "eye.slash",
+            roots: [],
+            preselect: false, personal: true,
+            exactItems: KnownDataFolders.all.map(\.path)),
     ]
 
+    /// Categories that are not part of a normal scan.
+    public static let special: [CleanCategory] = [
+        CleanCategory(
+            id: .uninstall, kind: .uninstall,
+            title: "Uninstall",
+            summary: "An app and the files it created in your Library.",
+            safetyNote: "Only files that match the app's exact identifier or name are listed. The app must not be running, Apple apps cannot be removed, and everything goes to the Trash.",
+            symbol: "xmark.app",
+            roots: Uninstaller.libraryFolders.map { ScanRoot($0) },
+            preselect: false, personal: true,
+            exactItems: KnownDataFolders.all.map(\.path)),
+    ]
+
+    static var every: [CleanCategory] { all + special }
+
     public static func category(_ id: CategoryID) -> CleanCategory {
-        all.first { $0.id == id }!
+        every.first { $0.id == id }!
     }
 
     /// All directories MacCleaner is allowed to remove children from.
     public static var allRootPaths: [String] {
-        Array(Set(all.flatMap { $0.roots.map(\.relativePath) })).sorted()
+        Array(Set(every.flatMap { $0.roots.map(\.relativePath) })).sorted()
+    }
+
+    /// All whole folders (relative to home) some category may remove.
+    public static var allExactItems: [String] {
+        Array(Set(every.flatMap(\.exactItems))).sorted()
     }
 
     public static func root(_ relativePath: String, in category: CategoryID) -> ScanRoot? {
