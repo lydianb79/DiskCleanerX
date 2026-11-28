@@ -217,8 +217,8 @@ struct SafetyCard: View {
             Label("Built for safety", systemImage: "checkmark.shield.fill")
                 .font(.headline)
                 .foregroundStyle(.green)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .top),
-                                GridItem(.flexible(), spacing: 18, alignment: .top)],
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .topLeading),
+                                GridItem(.flexible(), spacing: 18, alignment: .topLeading)],
                       alignment: .leading, spacing: 14) {
                 ForEach(points, id: \.1) { icon, title, text in
                     HStack(alignment: .top, spacing: 10) {
@@ -228,6 +228,7 @@ struct SafetyCard: View {
                             Text(text).font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                 }
             }
