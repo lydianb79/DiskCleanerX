@@ -63,6 +63,23 @@ final class UninstallerTests: XCTestCase {
         XCTAssertTrue(used.first?.note?.hasPrefix("Used by LM Studio") == true)
     }
 
+    func testHiddenFolderOfRunningAppIsReportedInUseWithTheAppToQuit() {
+        var running = RunningSoftware(bundleIDs: ["ai.elementlabs.lmstudio"], appNames: ["LM Studio"])
+        running.bundleIDsByName = ["lm studio": "ai.elementlabs.lmstudio"]
+        let result = DiskScanner(home: home, running: running, mountedImages: [], isInstalled: { _ in true },
+                                 isInstalledName: { _ in true }).scan(Catalog.category(.hiddenData))
+        XCTAssertTrue(result.items.isEmpty)
+        let skipped = result.skipped.first { $0.url.lastPathComponent == ".lmstudio" }
+        XCTAssertEqual(skipped?.inUse, true)
+        XCTAssertEqual(skipped?.blockingApps, ["ai.elementlabs.lmstudio"])
+        XCTAssertGreaterThan(skipped?.size ?? 0, 10_000_000)
+    }
+
+    func testProtectedItemsAreNotReportedAsInUse() {
+        let result = scanner().scan(Catalog.category(.userCaches))
+        XCTAssertTrue(result.skipped.allSatisfy { !$0.inUse || !$0.reason.contains("Protected") })
+    }
+
     func testOnlyListedHiddenFoldersAreAllowedAndOnlyAsAWhole() {
         let guardian = SafetyGuard(home: home)
         XCTAssertTrue(guardian.validate(url(".lmstudio"), for: .hiddenData).isAllowed)

@@ -197,6 +197,50 @@ final class AppModel: ObservableObject {
         scanStates[id] = .done
     }
 
+    // MARK: Items in use
+
+    @Published var quitting: Set<CategoryID> = []
+    @Published var quitMessages: [CategoryID: String] = [:]
+
+    /// Apps that must never be quit from MacCleaner.
+    static let neverQuit: Set<String> = ["com.apple.finder", "com.apple.dock", "com.apple.loginwindow",
+                                         "com.apple.systemuiserver", "local.maccleaner.app"]
+
+    func inUseItems(_ id: CategoryID) -> [SkippedItem] { results[id]?.skipped.filter(\.inUse) ?? [] }
+    func inUseBytes(_ id: CategoryID) -> Int64 { inUseItems(id).reduce(0) { $0 + ($1.size ?? 0) } }
+
+    /// Running apps that can be asked to quit for these bundle IDs.
+    func quittableApps(_ bundleIDs: [String]) -> [NSRunningApplication] {
+        let ids = Set(bundleIDs.map { $0.lowercased() }).subtracting(Self.neverQuit)
+        return NSWorkspace.shared.runningApplications.filter { app in
+            guard let id = app.bundleIdentifier?.lowercased() else { return false }
+            return ids.contains(id) && app.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        }
+    }
+
+    /// Asks the apps to quit normally (they may ask to save), waits for them, then scans the category again.
+    func quitAndRescan(_ bundleIDs: [String], category: CategoryID) {
+        let apps = quittableApps(bundleIDs)
+        guard !quitting.contains(category), !apps.isEmpty else { return }
+        quitting.insert(category)
+        quitMessages[category] = nil
+        apps.forEach { $0.terminate() }
+        Task {
+            let deadline = Date().addingTimeInterval(60)
+            while Date() < deadline, apps.contains(where: { !$0.isTerminated }) {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            if apps.contains(where: { !$0.isTerminated }) {
+                let names = apps.compactMap(\.localizedName).joined(separator: ", ")
+                quitMessages[category] = "\(names) did not quit – it may be waiting for you to save or confirm something."
+            } else {
+                try? await Task.sleep(for: .seconds(1))   // helper processes exit a moment later
+                await rescan(category)
+            }
+            quitting.remove(category)
+        }
+    }
+
     // MARK: Docker Desktop
 
     @Published var dockerStarting = false

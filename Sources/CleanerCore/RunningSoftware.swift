@@ -7,6 +7,8 @@ public struct RunningSoftware: Sendable {
     public var vendors: Set<String>        // "google" for com.google.Chrome
     public var processNames: Set<String>   // lowercased executable names of all processes
     public var commandLines: [String]
+    /// Running apps: lowercased name → bundle ID (to tell the user which app to quit).
+    public var bundleIDsByName: [String: String] = [:]
 
     public init(bundleIDs: [String] = [], appNames: [String] = [],
                 processNames: [String] = [], commandLines: [String] = []) {
@@ -27,15 +29,19 @@ public struct RunningSoftware: Sendable {
     public static func current() -> RunningSoftware {
         var ids: [String] = []
         var names: [String] = []
+        var byName: [String: String] = [:]
         for app in NSWorkspace.shared.runningApplications {
             if let id = app.bundleIdentifier { ids.append(id) }
             if let name = app.localizedName { names.append(name) }
+            if let name = app.localizedName, let id = app.bundleIdentifier { byName[name.lowercased()] = id }
             if let exe = app.executableURL?.lastPathComponent { names.append(exe) }
         }
         let comm = Shell.lines("/bin/ps", ["-axww", "-o", "comm="])
             .map { ($0 as NSString).lastPathComponent }
         let args = Shell.lines("/bin/ps", ["-axww", "-o", "args="])
-        return RunningSoftware(bundleIDs: ids, appNames: names, processNames: comm, commandLines: args)
+        var software = RunningSoftware(bundleIDs: ids, appNames: names, processNames: comm, commandLines: args)
+        software.bundleIDsByName = byName
+        return software
     }
 
     /// Returns the name of the running app that owns a cache/log entry like
@@ -55,6 +61,24 @@ public struct RunningSoftware: Sendable {
 
 public enum InUsePolicy {
     /// A human readable reason when an entry must not be touched right now, otherwise nil.
+    /// Bundle IDs of the running apps that block an entry (empty when a command line tool blocks it).
+    public static func blockingApps(entryName: String, root: ScanRoot, running: RunningSoftware) -> [String] {
+        var apps = root.blockingBundleIDs.filter { running.bundleIDs.contains($0.lowercased()) }
+        if root.checkOwningApp, !entryName.isEmpty {
+            let name = entryName.lowercased()
+            apps += running.bundleIDs.filter { id in
+                id == name || name.hasPrefix(id + ".") || id.hasPrefix(name + ".") || InstalledApps.vendor(id) == "com." + name
+                    || id.split(separator: ".").dropFirst().first.map(String.init) == name
+            }
+            if let id = running.bundleIDsByName[name] { apps.append(id) }
+        }
+        // Also the apps that own a blocking process ("LM Studio" for the LM Studio process).
+        for process in root.blockingProcesses {
+            if let id = running.bundleIDsByName[process.lowercased()] { apps.append(id) }
+        }
+        return Array(Set(apps.map { $0.lowercased() })).sorted()
+    }
+
     public static func reason(entryName: String, root: ScanRoot, running: RunningSoftware) -> String? {
         if let p = root.blockingProcesses.first(where: { running.processNames.contains($0.lowercased()) }) {
             return "In use – \(p) is running"

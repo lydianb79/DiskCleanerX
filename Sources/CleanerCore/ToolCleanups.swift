@@ -58,7 +58,8 @@ public enum ToolCleanups {
     private static func busy(_ action: ToolAction, _ running: RunningSoftware, title: String, size: Int64)
         -> SkippedItem? {
         guard let why = InUsePolicy.reason(entryName: "", root: action.asRoot, running: running) else { return nil }
-        return SkippedItem(url: URL(fileURLWithPath: action.executable), size: size, reason: why, displayName: title)
+        return SkippedItem(url: URL(fileURLWithPath: action.executable), size: size, reason: why, displayName: title,
+                           inUse: true, blockingApps: InUsePolicy.blockingApps(entryName: "", root: action.asRoot, running: running))
     }
 
     // MARK: Homebrew

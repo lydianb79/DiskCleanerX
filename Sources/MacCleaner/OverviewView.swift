@@ -170,6 +170,10 @@ struct CategoryCard: View {
                     } else if let result = model.results[category.id] {
                         Text(result.items.isEmpty ? "Nothing to clean" : "\(result.totalSize.formattedBytes) found")
                             .foregroundStyle(.secondary)
+                        let inUse = model.inUseBytes(category.id)
+                        if inUse >= 10_000_000 {
+                            Text("\(inUse.formattedBytes) in use").foregroundStyle(.orange)
+                        }
                         if result.notice == .dockerNotRunning {
                             Text("Docker Desktop not running").foregroundStyle(.cyan)
                         }

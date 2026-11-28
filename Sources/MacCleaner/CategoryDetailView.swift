@@ -87,12 +87,30 @@ struct CategoryDetailView: View {
                             ItemRow(item: item, isOn: model.binding(for: item))
                         }
                     }
-                    if !result.skipped.isEmpty {
+                    let inUse = result.skipped.filter(\.inUse)
+                    let protected = result.skipped.filter { !$0.inUse }
+                    if !inUse.isEmpty {
+                        Section {
+                            ForEach(inUse) { InUseRow(item: $0, category: category.id) }
+                        } header: {
+                            HStack {
+                                Label("In use right now – quit the app to include it", systemImage: "hourglass")
+                                Spacer()
+                                Text(model.inUseBytes(category.id).formattedBytes).monospacedDigit()
+                            }
+                            .foregroundStyle(.orange)
+                        } footer: {
+                            if let message = model.quitMessages[category.id] {
+                                Text(message).foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                    if !protected.isEmpty {
                         Section {
                             DisclosureGroup(isExpanded: $showSkipped) {
-                                ForEach(result.skipped) { SkippedRow(item: $0) }
+                                ForEach(protected) { SkippedRow(item: $0) }
                             } label: {
-                                Label("\(result.skipped.count) item\(result.skipped.count == 1 ? "" : "s") skipped for safety",
+                                Label("\(protected.count) item\(protected.count == 1 ? "" : "s") protected",
                                       systemImage: "lock.shield")
                                     .foregroundStyle(.secondary)
                             }
@@ -156,6 +174,38 @@ struct ItemRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { isOn.toggle() }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Something MacCleaner could clean once the app using it is closed.
+struct InUseRow: View {
+    @EnvironmentObject var model: AppModel
+    let item: SkippedItem
+    let category: CategoryID
+
+    var body: some View {
+        let apps = model.quittableApps(item.blockingApps)
+        HStack(spacing: 10) {
+            Image(systemName: "hourglass").foregroundStyle(.orange).frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+                Text(item.reason).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let size = item.size, size > 0 {
+                Text(size.formattedBytes).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if model.quitting.contains(category) {
+                ProgressView().controlSize(.small)
+            } else if !apps.isEmpty {
+                Button("Quit \(apps.compactMap(\.localizedName).joined(separator: ", "))") {
+                    model.quitAndRescan(item.blockingApps, category: category)
+                }
+                .help("Asks the app to quit normally – it can still ask you to save – then scans again")
+                .disabled(model.isScanning || model.isCleaning)
+            }
+        }
         .padding(.vertical, 2)
     }
 }

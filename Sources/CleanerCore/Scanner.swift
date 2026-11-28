@@ -42,11 +42,18 @@ public struct SkippedItem: Sendable, Identifiable, Hashable {
     public let url: URL
     public let size: Int64?
     public let reason: String
+    /// Skipped only because something is running right now (not because it is protected).
+    public let inUse: Bool
+    /// Running apps (bundle IDs) that block this item – quitting them makes it cleanable.
+    public let blockingApps: [String]
     private let displayName: String?
 
     public var name: String { displayName ?? url.lastPathComponent }
 
-    public init(url: URL, size: Int64?, reason: String, displayName: String? = nil) {
+    public init(url: URL, size: Int64?, reason: String, displayName: String? = nil,
+                inUse: Bool = false, blockingApps: [String] = []) {
+        self.inUse = inUse
+        self.blockingApps = blockingApps
         self.url = url
         self.size = size
         self.reason = reason
@@ -230,7 +237,9 @@ public struct DiskScanner: Sendable {
         for (candidate, m) in zip(candidates, measured) {
             let child = candidate.url
             if let why = candidate.skipReason {
-                result.skipped.append(SkippedItem(url: child, size: m.size, reason: why))
+                result.skipped.append(SkippedItem(url: child, size: m.size, reason: why, inUse: true,
+                                                  blockingApps: InUsePolicy.blockingApps(entryName: child.lastPathComponent,
+                                                                                         root: candidate.root, running: running)))
                 continue
             }
             guard m.size > 0 else { continue }
@@ -306,7 +315,9 @@ public struct DiskScanner: Sendable {
             let root = ScanRoot(folder.path, blockingProcesses: folder.blockingProcesses,
                                 blockingBundleIDs: folder.blockingBundleIDs)
             if let why = InUsePolicy.reason(entryName: "", root: root, running: running) {
-                result.skipped.append(SkippedItem(url: url, size: size, reason: why, displayName: label))
+                result.skipped.append(SkippedItem(url: url, size: size, reason: why, displayName: label, inUse: true,
+                                                  blockingApps: InUsePolicy.blockingApps(entryName: "", root: root,
+                                                                                         running: running)))
                 continue
             }
             guard size >= 10_000_000 else { continue }
