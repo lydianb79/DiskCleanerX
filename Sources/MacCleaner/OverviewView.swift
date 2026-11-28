@@ -13,11 +13,6 @@ struct OverviewView: View {
                 if model.needsFullDiskAccess && !model.isScanning { FullDiskAccessBanner() }
                 DiskUsageCard(disk: model.disk, selected: model.selectedBytes)
                 actionCard
-                if model.hasScanned || model.isScanning {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 14)], spacing: 14) {
-                        ForEach(Catalog.all) { CategoryCard(category: $0) }
-                    }
-                }
                 SafetyCard()
             }
             .padding(28)
@@ -148,52 +143,6 @@ struct DiskUsageCard: View {
             Text(title).foregroundStyle(.secondary)
             Text(value.formattedBytes).monospacedDigit()
         }
-    }
-}
-
-struct CategoryCard: View {
-    @EnvironmentObject var model: AppModel
-    let category: CleanCategory
-
-    var body: some View {
-        Button { model.pane = .category(category.id) } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: category.symbol)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(category.id.tint.gradient, in: RoundedRectangle(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(category.title).font(.headline)
-                    if model.isScanning(category.id) {
-                        Text("Scanning…").foregroundStyle(.secondary)
-                    } else if let result = model.results[category.id] {
-                        Text(result.items.isEmpty ? "Nothing to clean" : "\(result.totalSize.formattedBytes) found")
-                            .foregroundStyle(.secondary)
-                        let inUse = model.inUseBytes(category.id)
-                        if inUse >= 10_000_000 {
-                            Text("\(inUse.formattedBytes) in use").foregroundStyle(.orange)
-                        }
-                        if result.notice == .dockerNotRunning {
-                            Text("Docker Desktop not running").foregroundStyle(.cyan)
-                        }
-                        let sel = model.selectedBytes(category.id)
-                        if sel > 0 {
-                            Text("\(sel.formattedBytes) selected").foregroundStyle(Color.accentColor)
-                        }
-                    } else {
-                        Text("Waiting…").foregroundStyle(.tertiary)
-                    }
-                }
-                .font(.callout)
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
     }
 }
 

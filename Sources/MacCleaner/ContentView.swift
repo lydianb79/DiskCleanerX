@@ -2,6 +2,17 @@ import SwiftUI
 import CleanerCore
 
 extension CategoryID {
+    /// Shorter names for the sidebar, so the size next to them always fits (full names stay in each header).
+    var sidebarTitle: String? {
+        switch self {
+        case .devPackageCaches: return "Package Caches"
+        case .toolCleanups: return "Dev Tool Cleanups"
+        case .installerImages: return "VM & OS Images"
+        case .hiddenData: return "Hidden App Data"
+        default: return nil
+        }
+    }
+
     var tint: Color {
         switch self {
         case .userCaches: return .blue
@@ -31,7 +42,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 250, ideal: 270, max: 340)
+                .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 420)
         } detail: {
             // A NavigationStack gives the detail column a stable root view.
             NavigationStack {
@@ -89,7 +100,7 @@ struct ContentView: View {
                 CleaningOverlay(progress: model.cleanProgress)
             }
         }
-        .frame(minWidth: 960, minHeight: 700)
+        .frame(minWidth: 960, minHeight: 680)
     }
 }
 
@@ -98,7 +109,25 @@ struct ContentView: View {
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
 
+    /// Sidebar lines: Overview, every category, 4 tools and 3 section headers.
+    static let lineCount = 1 + Catalog.all.count + 4 + 3
+
+    /// The largest row size at which the whole sidebar fits without scrolling
+    /// (measured: small 24 pt, medium 28 pt, large 32 pt per line, plus a little padding).
+    static func rowSize(forHeight height: CGFloat) -> SidebarRowSize {
+        func fits(_ line: CGFloat) -> Bool { CGFloat(lineCount) * line + 20 <= height }
+        if fits(32) { return .large }
+        if fits(28) { return .medium }
+        return .small
+    }
+
     var body: some View {
+        GeometryReader { geo in
+            list.environment(\.sidebarRowSize, Self.rowSize(forHeight: geo.size.height))
+        }
+    }
+
+    private var list: some View {
         List(selection: $model.pane) {
             Label("Overview", systemImage: "gauge.with.dots.needle.33percent")
                 .tag(Pane.overview)
@@ -126,8 +155,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        // Compact rows so every category and tool fits without scrolling.
-        .environment(\.sidebarRowSize, .small)
     }
 }
 
@@ -142,7 +169,7 @@ struct CategoryRow: View {
             Image(systemName: category.symbol)
                 .foregroundStyle(category.id.tint)
                 .frame(width: 18)
-            Text(category.title)
+            Text(category.id.sidebarTitle ?? category.title)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if model.permissionWaitCategories.contains(category.id) {
