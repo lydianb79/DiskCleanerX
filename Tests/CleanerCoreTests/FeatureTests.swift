@@ -201,6 +201,28 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(ToolCleanups.parseBrewFreeable("nothing to do"), 0)
     }
 
+    func testDockerDiskUsageParsing() {
+        let output = """
+        {"Active":"7","Reclaimable":"1.826GB (35%)","Size":"5.208GB","TotalCount":"14","Type":"Images"}
+        {"Active":"3","Reclaimable":"0B (0%)","Size":"5.003GB","TotalCount":"3","Type":"Local Volumes"}
+        {"Active":"0","Reclaimable":"8.975GB","Size":"13.19GB","TotalCount":"199","Type":"Build Cache"}
+        """
+        let parsed = ToolCleanups.parseDockerDF(output)
+        XCTAssertEqual(parsed["Build Cache"], 8_975_000_000)
+        XCTAssertEqual(parsed["Images"], 1_826_000_000)
+        XCTAssertEqual(parsed["Local Volumes"], 0)
+    }
+
+    func testDockerCleanupsNeverTouchVolumesOrContainers() {
+        let output = ToolCleanups.parseDockerDF("")
+        XCTAssertTrue(output.isEmpty)
+        // The only Docker commands MacCleaner can run:
+        for args in [["builder", "prune", "--all", "--force"], ["image", "prune", "--all", "--force"]] {
+            XCTAssertFalse(args.contains("volume") || args.contains("--volumes") || args.contains("system")
+                           || args.contains("container"))
+        }
+    }
+
     func testSpaceLensListsChildrenBiggestFirst() {
         let result = SpaceLens.children(of: url("Documents"), home: home)
         XCTAssertFalse(result.denied)

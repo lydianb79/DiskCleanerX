@@ -43,7 +43,7 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | Simulator Caches | `~/Library/Developer/CoreSimulator/Caches/*` | yes, unless used recently |
 | Device Support Files | `~/Library/Developer/Xcode/*OS DeviceSupport/*` | no |
 | Developer Package Caches | npm, Gradle, Cargo, pip download caches | yes |
-| Developer Tool Cleanups | `brew cleanup`, `xcrun simctl delete unavailable`, `docker builder/image prune`, `go clean -modcache` | Homebrew & Simulators |
+| Developer Tool Cleanups | `brew cleanup`, `xcrun simctl delete unavailable`, Docker build cache & unused images (`docker builder prune --all`, `docker image prune --all`), `go clean -modcache` | Homebrew, Simulators & Docker build cache |
 | Trash | `~/.Trash` (needs Full Disk Access) | no |
 | Installer Files | `.dmg` / `.pkg` / `.xip` in Downloads | no |
 | **Your files – review only:** Old Downloads, Large Files, Duplicate Files | Downloads, Desktop, Documents, Movies, Music, Pictures | **never** |
@@ -65,7 +65,7 @@ You can also add **Exclusions** in Settings: files or folders MacCleaner must ne
 * **No root.** No administrator password and no privileged helper. MacCleaner runs with your normal user rights, so it cannot modify the system.
 * **Deliberately not included:** removing "language files" from apps (this breaks code signatures), iOS backups, Mail data and Time Machine snapshots.
 
-The safety rules are covered by 29 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
+The safety rules are covered by 31 unit tests, including symlink attacks, `..` traversal, exclusions, cross-category access, duplicates whose kept copy disappeared, and apps that start between scan and clean.
 
 ## Install
 

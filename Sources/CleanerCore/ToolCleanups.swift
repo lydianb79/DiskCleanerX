@@ -26,7 +26,7 @@ enum ToolCleanups {
             { homebrew(running: running) },
             { simulators(home: home, running: running, counter: counter) },
             { dockerBuildCache(running: running) },
-            { dockerDanglingImages(running: running) },
+            { dockerUnusedImages(running: running) },
             { goModules(running: running, counter: counter) },
         ]
         // Run the (sometimes slow) detections in parallel.
@@ -117,39 +117,57 @@ enum ToolCleanups {
                              "/Applications/Docker.app/Contents/Resources/bin/docker"])
     }
 
-    static func dockerBuildCache(running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
-        guard let docker = dockerPath,
-              let out = Shell.execute(docker, ["system", "df", "--format", "{{json .}}"], timeout: 20), out.succeeded else {
-            return (nil, nil) // Docker not installed or not running.
-        }
-        var size: Int64 = 0
-        for line in out.text.split(separator: "\n") {
-            guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  (obj["Type"] as? String) == "Build Cache", let reclaimable = obj["Reclaimable"] as? String else { continue }
-            size = parseSize(reclaimable.components(separatedBy: " (").first ?? "")
-        }
-        let action = ToolAction(id: "docker-builder-prune", executable: docker, arguments: ["builder", "prune", "-f"],
-                                blockingProcesses: ["docker-compose"], blockingArguments: ["docker build", "buildx"],
-                                blockingBundleIDs: [])
-        let title = "Docker build cache"
-        if let skipped = busy(action, running, title: title, size: size) { return (nil, skipped) }
-        guard size > 0 else { return (nil, nil) }
-        return (item(action, title: title, size: size, note: "Runs “docker builder prune” – images, containers and volumes are kept",
-                     preselect: false), nil)
+    /// Docker's own accounting (`docker system df`): reclaimable bytes per type
+    /// ("Build Cache", "Images", "Containers", "Local Volumes"). Nil when Docker is not running.
+    static func dockerReclaimable(_ docker: String) -> [String: Int64]? {
+        guard let out = Shell.execute(docker, ["system", "df", "--format", "{{json .}}"], timeout: 30),
+              out.succeeded else { return nil }
+        return parseDockerDF(out.text)
     }
 
-    static func dockerDanglingImages(running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
-        guard let docker = dockerPath,
-              let out = Shell.execute(docker, ["images", "--filter", "dangling=true", "--format", "{{.Size}}"], timeout: 20),
-              out.succeeded else { return (nil, nil) }
-        let size = out.text.split(separator: "\n").reduce(Int64(0)) { $0 + parseSize(String($1)) }
-        let action = ToolAction(id: "docker-image-prune", executable: docker, arguments: ["image", "prune", "-f"],
-                                blockingProcesses: ["docker-compose"], blockingArguments: ["docker build", "buildx"],
+    static func parseDockerDF(_ text: String) -> [String: Int64] {
+        var result: [String: Int64] = [:]
+        for line in text.split(separator: "\n") {
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let type = obj["Type"] as? String, let reclaimable = obj["Reclaimable"] as? String else { continue }
+            result[type] = parseSize(reclaimable.components(separatedBy: " (").first ?? "")
+        }
+        return result
+    }
+
+    static let dockerBlockingArguments = ["docker build", "docker buildx", "docker compose build", "docker pull"]
+
+    static func dockerBuildCache(running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
+        guard let docker = dockerPath else { return (nil, nil) }
+        let title = "Docker build cache"
+        guard let reclaimable = dockerReclaimable(docker) else {
+            // Installed but not running: say so instead of silently hiding the option.
+            return (nil, SkippedItem(url: URL(fileURLWithPath: docker), size: nil,
+                                     reason: "Docker Desktop is not running – open it and scan again to clean its cache",
+                                     displayName: title))
+        }
+        let size = reclaimable["Build Cache"] ?? 0
+        let action = ToolAction(id: "docker-builder-prune", executable: docker, arguments: ["builder", "prune", "--all", "--force"],
+                                blockingProcesses: ["docker-compose"], blockingArguments: dockerBlockingArguments,
                                 blockingBundleIDs: [])
-        let title = "Docker untagged images"
         if let skipped = busy(action, running, title: title, size: size) { return (nil, skipped) }
         guard size > 0 else { return (nil, nil) }
-        return (item(action, title: title, size: size, note: "Runs “docker image prune” – only images without a name/tag",
+        return (item(action, title: title, size: size,
+                     note: "Runs “docker builder prune --all” – only slows the next build; images, containers and volumes are kept",
+                     preselect: true), nil)
+    }
+
+    static func dockerUnusedImages(running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
+        guard let docker = dockerPath, let reclaimable = dockerReclaimable(docker) else { return (nil, nil) }
+        let size = reclaimable["Images"] ?? 0
+        let action = ToolAction(id: "docker-image-prune", executable: docker, arguments: ["image", "prune", "--all", "--force"],
+                                blockingProcesses: ["docker-compose"], blockingArguments: dockerBlockingArguments,
+                                blockingBundleIDs: [])
+        let title = "Docker images not used by any container"
+        if let skipped = busy(action, running, title: title, size: size) { return (nil, skipped) }
+        guard size > 0 else { return (nil, nil) }
+        return (item(action, title: title, size: size,
+                     note: "Runs “docker image prune --all” – they are downloaded again when needed; containers and volumes are kept",
                      preselect: false), nil)
     }
 

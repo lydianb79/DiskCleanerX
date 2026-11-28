@@ -200,7 +200,7 @@ public enum Catalog {
             id: .toolCleanups, kind: .tools,
             title: "Developer Tool Cleanups",
             summary: "Lets Homebrew, Docker, Xcode and Go clean up after themselves using their own official cleanup commands.",
-            safetyNote: "MacCleaner never deletes these files itself – it runs the tool's own command (for example “brew cleanup”). Docker only removes build cache and untagged images, never containers or volumes.",
+            safetyNote: "MacCleaner never deletes these files itself – it runs the tool's own command (for example “brew cleanup”). Docker only removes build cache and images no container uses – never containers or volumes (your databases).",
             symbol: "wrench.and.screwdriver",
             roots: [],
             preselect: true),
