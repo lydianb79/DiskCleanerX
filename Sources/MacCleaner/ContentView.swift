@@ -200,3 +200,37 @@ struct CleaningOverlay: View {
         }
     }
 }
+
+/// Shown when Docker Desktop is installed but not running, so its cache cannot be measured yet.
+struct DockerNoticeBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if model.dockerNotRunning || model.dockerStarting {
+            HStack(spacing: 12) {
+                Image(systemName: "shippingbox.circle.fill").font(.title).foregroundStyle(.cyan)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.dockerStarting ? "Starting Docker Desktop…" : "Docker Desktop is not running")
+                        .font(.headline)
+                    Text(model.dockerStarting
+                         ? "MacCleaner checks Docker's build cache and unused images as soon as its engine is ready."
+                         : "Docker's build cache and unused images can only be measured and cleared while Docker is running.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if let message = model.dockerStartMessage {
+                        Text(message).font(.callout).foregroundStyle(.orange)
+                    }
+                }
+                Spacer()
+                if model.dockerStarting {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Open Docker Desktop") { model.startDockerAndRescan() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.isScanning || model.isCleaning)
+                }
+            }
+            .padding(16)
+            .background(.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}

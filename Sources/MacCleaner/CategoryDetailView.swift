@@ -37,6 +37,10 @@ struct CategoryDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
 
+            if category.id == .toolCleanups {
+                DockerNoticeBanner()
+            }
+
             if model.results[category.id] != nil {
                 HStack {
                     Group {
@@ -68,6 +72,8 @@ struct CategoryDetailView: View {
                 } description: {
                     Text(result.accessDenied
                          ? "macOS did not allow MacCleaner to read this location. Grant Full Disk Access and scan again."
+                         : result.notice == .dockerNotRunning
+                         ? "Nothing else to clean right now. Open Docker Desktop above to include its cache."
                          : "This category is already clean.")
                 } actions: {
                     if result.accessDenied {

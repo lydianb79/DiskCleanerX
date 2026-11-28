@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// A cleanup performed by a developer tool's own official command – MacCleaner never deletes these files itself.
 public struct ToolAction: Sendable, Hashable, Codable {
@@ -19,14 +19,18 @@ public struct ToolAction: Sendable, Hashable, Codable {
     }
 }
 
-enum ToolCleanups {
+public enum ToolCleanups {
     static func scan(home: URL, running: RunningSoftware, counter: ScanCounter) -> CategoryResult {
         var result = CategoryResult(category: .toolCleanups)
+        // Ask Docker once. Installed but not answering means Docker Desktop is not running.
+        let docker = dockerPath
+        let dockerUsage = docker.flatMap { dockerReclaimable($0) }
+        if docker != nil && dockerUsage == nil { result.notice = .dockerNotRunning }
         let detectors: [() -> (CleanItem?, SkippedItem?)] = [
             { homebrew(running: running) },
             { simulators(home: home, running: running, counter: counter) },
-            { dockerBuildCache(running: running) },
-            { dockerUnusedImages(running: running) },
+            { dockerBuildCache(docker, dockerUsage, running: running) },
+            { dockerUnusedImages(docker, dockerUsage, running: running) },
             { goModules(running: running, counter: counter) },
         ]
         // Run the (sometimes slow) detections in parallel.
@@ -135,17 +139,24 @@ enum ToolCleanups {
         return result
     }
 
+    /// True once the Docker engine answers – used while waiting for Docker Desktop to start.
+    public static func isDockerRunning() -> Bool {
+        guard let docker = dockerPath else { return false }
+        return Shell.execute(docker, ["info", "--format", "{{.ServerVersion}}"], timeout: 10)?.succeeded == true
+    }
+
+    /// Docker Desktop's app bundle, if installed.
+    public static var dockerDesktopURL: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.docker.docker")
+            ?? (FileManager.default.fileExists(atPath: "/Applications/Docker.app") ? URL(fileURLWithPath: "/Applications/Docker.app") : nil)
+    }
+
     static let dockerBlockingArguments = ["docker build", "docker buildx", "docker compose build", "docker pull"]
 
-    static func dockerBuildCache(running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
-        guard let docker = dockerPath else { return (nil, nil) }
+    static func dockerBuildCache(_ docker: String?, _ reclaimable: [String: Int64]?,
+                                 running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
+        guard let docker, let reclaimable else { return (nil, nil) }
         let title = "Docker build cache"
-        guard let reclaimable = dockerReclaimable(docker) else {
-            // Installed but not running: say so instead of silently hiding the option.
-            return (nil, SkippedItem(url: URL(fileURLWithPath: docker), size: nil,
-                                     reason: "Docker Desktop is not running – open it and scan again to clean its cache",
-                                     displayName: title))
-        }
         let size = reclaimable["Build Cache"] ?? 0
         let action = ToolAction(id: "docker-builder-prune", executable: docker, arguments: ["builder", "prune", "--all", "--force"],
                                 blockingProcesses: ["docker-compose"], blockingArguments: dockerBlockingArguments,
@@ -157,8 +168,9 @@ enum ToolCleanups {
                      preselect: true), nil)
     }
 
-    static func dockerUnusedImages(running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
-        guard let docker = dockerPath, let reclaimable = dockerReclaimable(docker) else { return (nil, nil) }
+    static func dockerUnusedImages(_ docker: String?, _ reclaimable: [String: Int64]?,
+                                   running: RunningSoftware) -> (CleanItem?, SkippedItem?) {
+        guard let docker, let reclaimable else { return (nil, nil) }
         let size = reclaimable["Images"] ?? 0
         let action = ToolAction(id: "docker-image-prune", executable: docker, arguments: ["image", "prune", "--all", "--force"],
                                 blockingProcesses: ["docker-compose"], blockingArguments: dockerBlockingArguments,

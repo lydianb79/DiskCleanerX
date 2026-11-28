@@ -9,6 +9,7 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 PermissionWaitBanner()
+                DockerNoticeBanner()
                 if model.needsFullDiskAccess && !model.isScanning { FullDiskAccessBanner() }
                 DiskUsageCard(disk: model.disk, selected: model.selectedBytes)
                 actionCard
@@ -169,6 +170,9 @@ struct CategoryCard: View {
                     } else if let result = model.results[category.id] {
                         Text(result.items.isEmpty ? "Nothing to clean" : "\(result.totalSize.formattedBytes) found")
                             .foregroundStyle(.secondary)
+                        if result.notice == .dockerNotRunning {
+                            Text("Docker Desktop not running").foregroundStyle(.cyan)
+                        }
                         let sel = model.selectedBytes(category.id)
                         if sel > 0 {
                             Text("\(sel.formattedBytes) selected").foregroundStyle(Color.accentColor)

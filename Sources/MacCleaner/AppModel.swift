@@ -141,12 +141,7 @@ final class AppModel: ObservableObject {
         counters = Dictionary(uniqueKeysWithValues: Catalog.all.map { ($0.id, ScanCounter()) })
         scanStates = Dictionary(uniqueKeysWithValues: Catalog.all.map { ($0.id, CategoryScanState.waiting) })
 
-        let defaults = UserDefaults.standard
-        let options = ScanOptions(
-            recentWindow: Double(max(defaults.integer(forKey: SettingsKey.recentHours), 1)) * 3600,
-            oldDownloadsDays: max(defaults.integer(forKey: SettingsKey.oldDownloadsDays), 1),
-            largeFileBytes: Int64(max(defaults.integer(forKey: SettingsKey.largeFileMB), 50)) * 1_000_000,
-            exclusions: exclusions)
+        let options = scanOptions
         startTicker()
 
         Task {
@@ -173,6 +168,62 @@ final class AppModel: ObservableObject {
             isScanning = false
             hasScanned = true
             permissionWaitCategories = []
+        }
+    }
+
+    var scanOptions: ScanOptions {
+        let defaults = UserDefaults.standard
+        return ScanOptions(
+            recentWindow: Double(max(defaults.integer(forKey: SettingsKey.recentHours), 1)) * 3600,
+            oldDownloadsDays: max(defaults.integer(forKey: SettingsKey.oldDownloadsDays), 1),
+            largeFileBytes: Int64(max(defaults.integer(forKey: SettingsKey.largeFileMB), 50)) * 1_000_000,
+            exclusions: exclusions)
+    }
+
+    /// Scans a single category again and replaces its results and selection.
+    func rescan(_ id: CategoryID) async {
+        guard !isScanning, !isCleaning else { return }
+        let category = Catalog.category(id)
+        let options = scanOptions
+        let counter = ScanCounter()
+        scanStates[id] = .scanning(since: Date())
+        let result = await runBlocking {
+            DiskScanner(running: RunningSoftware.current(), options: options).scan(category, counter: counter)
+        }
+        selection.subtract(items(id).map(\.id))
+        results[id] = result
+        selection.formUnion(result.items.filter(\.preselect).map(\.id))
+        scanStates[id] = .done
+    }
+
+    // MARK: Docker Desktop
+
+    @Published var dockerStarting = false
+    @Published var dockerStartMessage: String?
+
+    var dockerNotRunning: Bool { results[.toolCleanups]?.notice == .dockerNotRunning }
+
+    /// Opens Docker Desktop, waits until its engine answers, then scans Developer Tool Cleanups again.
+    func startDockerAndRescan() {
+        guard !dockerStarting, let app = ToolCleanups.dockerDesktopURL else { return }
+        dockerStarting = true
+        dockerStartMessage = nil
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, _ in }
+        Task {
+            let deadline = Date().addingTimeInterval(180)
+            var running = false
+            while Date() < deadline {
+                if await runBlocking({ ToolCleanups.isDockerRunning() }) { running = true; break }
+                try? await Task.sleep(for: .seconds(2))
+            }
+            if running {
+                await rescan(.toolCleanups)
+            } else {
+                dockerStartMessage = "Docker Desktop did not start within 3 minutes. Open it yourself, then click Scan Again."
+            }
+            dockerStarting = false
         }
     }
 

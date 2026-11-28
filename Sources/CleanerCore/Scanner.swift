@@ -51,8 +51,15 @@ public struct SkippedItem: Sendable, Identifiable, Hashable {
     }
 }
 
+/// Something the user can do to unlock more of a category.
+public enum CategoryNotice: String, Sendable {
+    /// Docker Desktop is installed but not running, so its cache cannot be measured or cleared.
+    case dockerNotRunning
+}
+
 public struct CategoryResult: Sendable {
     public let category: CategoryID
+    public var notice: CategoryNotice?
     public var items: [CleanItem] = []
     public var skipped: [SkippedItem] = []
     /// macOS refused to let us read a location (usually needs Full Disk Access).
