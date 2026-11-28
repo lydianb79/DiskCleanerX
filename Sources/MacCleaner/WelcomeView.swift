@@ -39,7 +39,7 @@ struct WelcomeView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            NoticeCard(kind: .info, symbol: "lock.open.fill", title: "Optional: Full Disk Access",
+            NoticeCard(kind: .info, symbol: "lock.fill", title: "Optional: Full Disk Access",
                        message: "Lets MacCleaner include your Trash and measure Mail, Messages and iPhone backups. You can do this later.") {
                 Button("Open Settings") { model.openFullDiskAccessSettings() }
             }

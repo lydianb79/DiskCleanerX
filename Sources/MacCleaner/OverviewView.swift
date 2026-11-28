@@ -244,7 +244,7 @@ struct FullDiskAccessBanner: View {
     @AppStorage("hideFullDiskAccessBanner") private var hide = false
 
     var body: some View {
-        NoticeCard(kind: .info, symbol: "lock.open.fill", title: "Optional: Full Disk Access",
+        NoticeCard(kind: .info, symbol: "lock.fill", title: "Optional: Full Disk Access",
                    message: "MacCleaner works without it. With it, the Trash is included and Mail, Messages and iPhone backups can be measured. After turning it on, quit and reopen MacCleaner.") {
             HStack(spacing: 8) {
                 Button("Not Now") { hide = true }
