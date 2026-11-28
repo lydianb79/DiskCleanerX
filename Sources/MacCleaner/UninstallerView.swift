@@ -89,6 +89,7 @@ final class UninstallerModel: ObservableObject {
 
 struct UninstallerView: View {
     @StateObject private var model = UninstallerModel()
+    @EnvironmentObject private var appModel: AppModel
     @State private var confirm = false
 
     var body: some View {
@@ -178,6 +179,15 @@ struct UninstallerView: View {
                 Button("Move to Trash", role: .destructive) { model.uninstall() }
             } message: {
                 Text("\(model.selectedBytes.formattedBytes) will be moved to the Trash. You can put items back from History until you empty the Trash.")
+            }
+        } else if let message = model.message {
+            // The app was just uninstalled and has left the list – keep the confirmation visible.
+            ContentUnavailableView {
+                Label("Uninstalled", systemImage: "checkmark.circle.fill")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Show in History") { appModel.pane = .history }
             }
         } else {
             ContentUnavailableView {
