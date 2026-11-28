@@ -64,11 +64,13 @@ struct QuickCleanPanel: View {
                 .disabled(model.isScanning || model.isCleaning)
                 Text("Finds caches, logs and other safe items – never your own files.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
             case .scanning:
                 HStack { ProgressView().controlSize(.small); Text("Looking for safe items…") }
             case .ready(let bytes, let count, let summary):
                 Text("Clean \(bytes.formattedBytes)?").font(.headline)
                 Text("\(count) items · \(summary)").font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(3, reservesSpace: true)
                 Text(model.removalMode == .moveToTrash ? "Items are moved to the Trash." : "Items are deleted immediately.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {

@@ -51,7 +51,7 @@ struct SystemDataView: View {
                         Text("Measuring… \(model.filesSeen.formatted()) files").monospacedDigit().foregroundStyle(.secondary)
                     } else if let date = model.measuredAt {
                         let total = model.entries.compactMap(\.size).reduce(0, +)
-                        Text("\(total.formattedBytes) found · measured \(date.formatted(date: .omitted, time: .shortened))")
+                        Text("These locations hold \(total.formattedBytes) (some overlap, and not all count as System Data) · measured \(date.formatted(date: .omitted, time: .shortened))")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
