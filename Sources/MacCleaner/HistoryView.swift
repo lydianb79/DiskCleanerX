@@ -9,18 +9,8 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 50, height: 50)
-                        .background(Color.blue.gradient, in: RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("History").font(.title2.weight(.semibold))
-                        Text("Everything MacCleaner has removed. Items that are still in the Trash can be put back where they were.")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                PageHeader(symbol: "clock.arrow.circlepath", color: .gray, title: "History",
+                           subtitle: "Everything MacCleaner has removed. Items still in the Trash can be put back where they were.") {
                     Button("Show Log File") {
                         NSWorkspace.shared.activateFileViewerSelecting([HistoryStore().url])
                     }

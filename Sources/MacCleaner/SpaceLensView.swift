@@ -160,19 +160,8 @@ struct SpaceLensView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "chart.pie")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 50, height: 50)
-                    .background(Color.purple.gradient, in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Space Lens").font(.title2.weight(.semibold))
-                    Text("See what takes up space. Double-click a folder to look inside. Space Lens only reads – it never deletes anything.")
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
+            PageHeader(symbol: "chart.pie.fill", color: .purple, title: "Space Lens",
+                       subtitle: "See what takes up space. Double-click a folder to look inside. Space Lens only reads – it never deletes anything.")
             HStack(spacing: 4) {
                 ForEach(Array(lens.path.enumerated()), id: \.offset) { index, url in
                     if index > 0 { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }

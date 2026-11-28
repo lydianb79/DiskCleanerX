@@ -5,70 +5,47 @@ struct CategoryDetailView: View {
     @EnvironmentObject var model: AppModel
     let category: CleanCategory
     @State private var showSkipped = false
+    @State private var sortOrder = [KeyPathComparator(\CleanItem.size, order: .reverse)]
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
             content
+            if let result = model.results[category.id], !result.items.isEmpty {
+                bottomBar
+            }
         }
         .navigationTitle(category.title)
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: category.symbol)
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 50, height: 50)
-                    .background(category.id.tint.gradient, in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(category.title).font(.title2.weight(.semibold))
-                    Text(category.summary).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            PageHeader(symbol: category.symbol, color: category.id.tint, title: category.title,
+                       subtitle: category.summary) {
+                if model.results[category.id] != nil {
+                    Button { model.scan() } label: { Label("Scan Again", systemImage: "arrow.clockwise") }
+                        .disabled(model.isScanning || model.isCleaning)
                 }
-                Spacer()
             }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "checkmark.shield.fill").foregroundStyle(.green)
-                Text(category.safetyNote).font(.callout)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-
+            SafetyNote(text: category.safetyNote)
             if category.id == .toolCleanups {
                 DockerNoticeBanner()
             }
-
-            if model.results[category.id] != nil {
-                HStack {
-                    Group {
-                        Button("Select All") { model.setCategory(category.id, selected: true) }
-                        Button("Select None") { model.setCategory(category.id, selected: false) }
-                    }
-                    .disabled(model.items(category.id).isEmpty)
-                    Spacer()
-                    Text("\(model.selectedBytes(category.id).formattedBytes) of \(model.results[category.id]!.totalSize.formattedBytes) selected")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Button { model.scan() } label: {
-                        Label("Scan Again", systemImage: "magnifyingglass")
-                    }
-                    .disabled(model.isScanning)
-                }
-                .disabled(model.isCleaning)
-            }
         }
-        .padding(20)
+        .padding(.horizontal, Metrics.page)
+        .padding(.vertical, 20)
     }
+
+    // MARK: Table
 
     @ViewBuilder
     private var content: some View {
         if let result = model.results[category.id] {
             if result.items.isEmpty && result.skipped.isEmpty {
                 ContentUnavailableView {
-                    Label(result.accessDenied ? "Access needed" : "Nothing to clean", systemImage: result.accessDenied ? "lock" : "checkmark.circle")
+                    Label(result.accessDenied ? "Access needed" : "Nothing to clean",
+                          systemImage: result.accessDenied ? "lock" : "checkmark.circle")
                 } description: {
                     Text(result.accessDenied
                          ? "macOS did not allow MacCleaner to read this location. Grant Full Disk Access and scan again."
@@ -81,43 +58,12 @@ struct CategoryDetailView: View {
                     }
                 }
             } else {
-                List {
-                    Section {
-                        ForEach(result.items) { item in
-                            ItemRow(item: item, isOn: model.binding(for: item))
-                        }
+                VStack(spacing: 0) {
+                    if !result.items.isEmpty {
+                        itemsTable(result.items)
                     }
-                    let inUse = result.skipped.filter(\.inUse)
-                    let protected = result.skipped.filter { !$0.inUse }
-                    if !inUse.isEmpty {
-                        Section {
-                            ForEach(inUse) { InUseRow(item: $0, category: category.id) }
-                        } header: {
-                            HStack {
-                                Label("In use right now – quit the app to include it", systemImage: "hourglass")
-                                Spacer()
-                                Text(model.inUseBytes(category.id).formattedBytes).monospacedDigit()
-                            }
-                            .foregroundStyle(.orange)
-                        } footer: {
-                            if let message = model.quitMessages[category.id] {
-                                Text(message).foregroundStyle(.orange)
-                            }
-                        }
-                    }
-                    if !protected.isEmpty {
-                        Section {
-                            DisclosureGroup(isExpanded: $showSkipped) {
-                                ForEach(protected) { SkippedRow(item: $0) }
-                            } label: {
-                                Label("\(protected.count) item\(protected.count == 1 ? "" : "s") protected",
-                                      systemImage: "lock.shield")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    skippedPanel(result)
                 }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
                 .disabled(model.isCleaning)
             }
         } else if model.permissionWaitCategories.contains(category.id) {
@@ -134,10 +80,153 @@ struct CategoryDetailView: View {
             } description: {
                 Text("Scan to see what can be removed here. Scanning never changes anything.")
             } actions: {
-                Button("Scan Now") { model.scan() }.buttonStyle(.borderedProminent)
+                Button("Scan Now") { model.scan() }.buttonStyle(.brandSmall)
             }
         }
     }
+
+    private func itemsTable(_ items: [CleanItem]) -> some View {
+        Table(items.sorted(using: sortOrder), sortOrder: $sortOrder) {
+            TableColumn("") { item in
+                Toggle("", isOn: model.binding(for: item))
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .accessibilityLabel("Select \(item.name)")
+            }
+            .width(22)
+            TableColumn("Name", value: \.name) { item in
+                HStack(spacing: 8) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Text(item.name).lineLimit(1).truncationMode(.middle)
+                }
+                .help(item.url.path)
+            }
+            .width(min: 140, ideal: 190, max: 320)
+            TableColumn("Details", value: \.detailText) { item in
+                Text(item.detailText)
+                    .foregroundStyle(item.note?.contains("not selected automatically") == true ? Color.orange : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(item.detailText)
+            }
+            .width(min: 120)
+            TableColumn("Size", value: \.size) { item in
+                Text(item.size.formattedBytes)
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(78)
+            TableColumn("Last Changed", value: \.sortDate) { item in
+                Text(item.lastModified.map {
+                    $0.formatted(Date.RelativeFormatStyle(presentation: .named).locale(Locale(identifier: "en_US")))
+                } ?? "–")
+                    .foregroundStyle(.secondary)
+            }
+            .width(104)
+            TableColumn("") { item in
+                if item.action == nil {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                    } label: {
+                        Image(systemName: "arrow.right.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Show in Finder")
+                    .accessibilityLabel("Show \(item.name) in Finder")
+                }
+            }
+            .width(22)
+        }
+        .tableStyle(.inset(alternatesRowBackgrounds: true))
+    }
+
+    // MARK: In use / protected
+
+    @ViewBuilder
+    private func skippedPanel(_ result: CategoryResult) -> some View {
+        let inUse = result.skipped.filter(\.inUse)
+        let protected = result.skipped.filter { !$0.inUse }
+        if !inUse.isEmpty || !protected.isEmpty {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !inUse.isEmpty {
+                        HStack {
+                            Label("In use right now – quit the app to include it", systemImage: "hourglass")
+                            Spacer()
+                            SizeBadge(text: model.inUseBytes(category.id).formattedBytes)
+                        }
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        ForEach(inUse) { InUseRow(item: $0, category: category.id) }
+                        if let message = model.quitMessages[category.id] {
+                            Text(message).font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                    if !protected.isEmpty {
+                        DisclosureGroup(isExpanded: $showSkipped) {
+                            VStack(spacing: 6) { ForEach(protected) { SkippedRow(item: $0) } }
+                                .padding(.top, 6)
+                        } label: {
+                            Label("\(protected.count) item\(protected.count == 1 ? "" : "s") protected",
+                                  systemImage: "lock.shield")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, Metrics.page)
+                .padding(.vertical, 12)
+            }
+            .frame(maxHeight: result.items.isEmpty ? .infinity : (showSkipped ? 260 : 150))
+            .background(.background.secondary)
+            .overlay(alignment: .top) { Divider() }
+        }
+    }
+
+    // MARK: Bottom bar
+
+    private var bottomBar: some View {
+        let items = model.items(category.id)
+        let selectedHere = items.filter { model.selection.contains($0.id) }
+        return HStack(spacing: 12) {
+            Menu {
+                Button("Select All") { model.setCategory(category.id, selected: true) }
+                Button("Select None") { model.setCategory(category.id, selected: false) }
+            } label: {
+                Text("\(selectedHere.count) of \(items.count) selected")
+            }
+            .menuStyle(.borderlessButton)
+            .frame(width: 150, alignment: .leading)
+            SizeBadge(text: model.selectedBytes(category.id).formattedBytes, highlighted: !selectedHere.isEmpty)
+            Spacer()
+            if model.selectedBytes > model.selectedBytes(category.id) {
+                Text("\(model.selectedBytes.formattedBytes) selected in total")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Button {
+                model.showConfirm = true
+            } label: {
+                Label("Review & Clean \(model.selectedBytes.formattedBytes)", systemImage: "sparkles")
+            }
+            .buttonStyle(.brandSmall)
+            .disabled(model.selection.isEmpty || model.isScanning || model.isCleaning)
+        }
+        .padding(.horizontal, Metrics.page)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+extension CleanItem {
+    var detailText: String {
+        note ?? (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+    }
+
+    var sortDate: Date { lastModified ?? .distantPast }
 }
 
 struct ItemRow: View {

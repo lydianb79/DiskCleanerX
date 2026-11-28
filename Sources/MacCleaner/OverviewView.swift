@@ -6,171 +6,233 @@ struct OverviewView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                header
+            VStack(alignment: .leading, spacing: Metrics.gap) {
+                hero
                 PermissionWaitBanner()
                 DockerNoticeBanner()
                 if model.needsFullDiskAccess && !model.isScanning { FullDiskAccessBanner() }
-                DiskUsageCard(disk: model.disk, selected: model.selectedBytes)
-                actionCard
+                DiskStats(disk: model.disk, selected: model.selectedBytes)
                 SafetyCard()
             }
-            .padding(28)
-            .frame(maxWidth: 980)
+            .padding(Metrics.page)
+            .frame(maxWidth: 940)
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Overview")
     }
 
-    private var header: some View {
-        HStack(spacing: 18) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 84, height: 84)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("MacCleaner")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                Text("Free up disk space – safely. Only regenerable files are removed, and you review everything first.")
+    // MARK: Hero
+
+    private var hero: some View {
+        HStack(alignment: .center, spacing: 36) {
+            DiskGauge(disk: model.disk, selected: model.selectedBytes, scanning: model.isScanning)
+                .frame(width: 210, height: 210)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(eyebrow)
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
                     .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.heroTitle)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.25), value: title)
+                Text(subtitle)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                actions.padding(.top, 8)
             }
+            Spacer(minLength: 0)
         }
+        .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(.background.secondary)
+                .overlay(alignment: .topTrailing) {
+                    // A soft brand glow behind the hero.
+                    Circle()
+                        .fill(Brand.gradient)
+                        .frame(width: 320, height: 320)
+                        .blur(radius: 90)
+                        .opacity(0.22)
+                        .offset(x: 80, y: -120)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.separator, lineWidth: 0.5)
+        }
+    }
+
+    private var eyebrow: String {
+        if model.isScanning { return "Scanning – nothing is changed" }
+        if model.hasScanned { return "Scan complete" }
+        return "MacCleaner"
+    }
+
+    private var title: String {
+        if model.isScanning { return "Looking for space…" }
+        if model.hasScanned {
+            return model.selection.isEmpty ? "Nothing selected" : "\(model.selectedBytes.formattedBytes) ready to clean"
+        }
+        return "Free up space, safely"
+    }
+
+    private var subtitle: String {
+        if model.isScanning {
+            return "\(model.filesScanned.formatted()) files checked · \(model.foundBytes.formattedBytes) found so far"
+        }
+        if model.hasScanned {
+            return "\(model.foundBytes.formattedBytes) found in total. Review any category on the left – your own files are never selected automatically."
+        }
+        return "MacCleaner only removes data your Mac can rebuild, and you review everything first. Scanning only reads your disk."
     }
 
     @ViewBuilder
-    private var actionCard: some View {
-        HStack(alignment: .center, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                if model.isScanning {
-                    Text("Scanning… \(model.filesScanned.formatted()) files")
-                        .font(.title2.weight(.semibold).monospacedDigit())
-                    Text("Still working on: \(model.scanningTitles.joined(separator: ", "))")
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Text("Found \(model.foundBytes.formattedBytes) so far. Nothing is changed while scanning.")
-                        .foregroundStyle(.secondary)
-                } else if model.hasScanned {
-                    Text("\(model.selectedBytes.formattedBytes) selected")
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
-                    Text("\(model.foundBytes.formattedBytes) found in total. Open a category on the left to review individual items.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Ready to scan")
-                        .font(.title2.weight(.semibold))
-                    Text("Scanning only reads your disk – nothing is removed until you confirm.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
+    private var actions: some View {
+        HStack(spacing: 10) {
             if model.isScanning {
-                ProgressView().controlSize(.large)
-                Button("Stop") { model.cancelScan() }
+                Button("Stop Scan") { model.cancelScan() }
                     .controlSize(.large)
             } else if model.hasScanned {
-                Button { model.scan() } label: {
-                    Label("Scan Again", systemImage: "magnifyingglass")
+                Button {
+                    model.showConfirm = true
+                } label: {
+                    Label("Clean \(model.selectedBytes.formattedBytes)", systemImage: "sparkles")
                 }
-                .controlSize(.large)
-                .disabled(model.isCleaning)
-                Button { model.showConfirm = true } label: {
-                    Label("Clean…", systemImage: "sparkles").frame(minWidth: 110)
-                }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .disabled(model.selection.isEmpty || model.isCleaning)
+                Button("Scan Again") { model.scan() }
+                    .controlSize(.large)
+                    .disabled(model.isCleaning)
             } else {
-                Button { model.scan() } label: {
-                    Label("Scan", systemImage: "magnifyingglass").frame(minWidth: 110)
+                Button {
+                    model.scan()
+                } label: {
+                    Label("Scan My Mac", systemImage: "magnifyingglass")
                 }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brand)
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
-struct DiskUsageCard: View {
+// MARK: Disk gauge
+
+/// Ring showing used space, what is selected for cleaning, purgeable and free space; spins while scanning.
+struct DiskGauge: View {
+    let disk: DiskInfo
+    let selected: Int64
+    let scanning: Bool
+
+    var body: some View {
+        let total = max(Double(disk.total), 1)
+        let usedOther = Double(max(disk.used - selected, 0)) / total
+        let sel = Double(min(selected, disk.used)) / total
+        let purgeable = Double(disk.purgeable) / total
+        let line: CGFloat = 18
+
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: line)
+            arc(from: 0, to: usedOther, style: AnyShapeStyle(Color.secondary.opacity(0.55)), line: line)
+            arc(from: usedOther, to: usedOther + sel, style: AnyShapeStyle(Brand.ringGradient), line: line)
+            arc(from: usedOther + sel, to: usedOther + sel + purgeable,
+                style: AnyShapeStyle(Color.secondary.opacity(0.22)), line: line)
+            if scanning {
+                TimelineView(.animation) { context in
+                    let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6 * 360
+                    Circle()
+                        .trim(from: 0, to: 0.22)
+                        .stroke(Brand.ringGradient, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                        .rotationEffect(.degrees(angle - 90))
+                }
+            }
+            VStack(spacing: 2) {
+                Text(disk.available.formattedBytes)
+                    .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText())
+                Text("available").font(.callout).foregroundStyle(.secondary)
+                Text("of \(disk.total.formattedBytes)").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(line / 2)
+        .animation(.easeInOut(duration: 0.5), value: selected)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Disk: \(disk.available.formattedBytes) available of \(disk.total.formattedBytes)")
+    }
+
+    private func arc(from: Double, to: Double, style: AnyShapeStyle, line: CGFloat) -> some View {
+        Circle()
+            .trim(from: max(from, 0), to: max(min(to, 1), from))
+            .stroke(style, style: StrokeStyle(lineWidth: line, lineCap: .butt))
+            .rotationEffect(.degrees(-90))
+    }
+}
+
+// MARK: Stats
+
+struct DiskStats: View {
     let disk: DiskInfo
     let selected: Int64
 
     var body: some View {
-        let total = max(Double(disk.total), 1)
-        let usedOther = Double(max(disk.used - selected, 0))
-        let sel = Double(min(selected, disk.used))
-        let purgeable = Double(disk.purgeable)
-        let free = Double(disk.free)
-
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Macintosh HD", systemImage: "internaldrive")
-                    .font(.headline)
-                Spacer()
-                Text("\(disk.available.formattedBytes) available of \(disk.total.formattedBytes)")
-                    .foregroundStyle(.secondary)
-                    .font(.callout.monospacedDigit())
-            }
-            GeometryReader { geo in
-                HStack(spacing: 2) {
-                    segment(.blue.gradient, width: geo.size.width * usedOther / total)
-                    segment(Color.pink.gradient, width: geo.size.width * sel / total)
-                    segment(Color.gray.opacity(0.45).gradient, width: geo.size.width * purgeable / total)
-                    segment(Color.green.opacity(0.35).gradient, width: geo.size.width * free / total)
-                }
-            }
-            .frame(height: 18)
-            .clipShape(Capsule())
-            HStack(spacing: 18) {
-                legend(.blue, "Used", Int64(usedOther))
-                legend(.pink, "Selected for cleaning", Int64(sel))
-                legend(.gray, "Purgeable (macOS frees this itself)", disk.purgeable)
-                legend(.green, "Free", disk.free)
-            }
-            .font(.caption)
+        let usedOther = max(disk.used - selected, 0)
+        HStack(spacing: 12) {
+            stat("Used", usedOther, AnyShapeStyle(Color.secondary.opacity(0.55)))
+            stat("Selected", min(selected, disk.used), AnyShapeStyle(Brand.gradient))
+            stat("Purgeable", disk.purgeable, AnyShapeStyle(Color.secondary.opacity(0.22)),
+                 help: "Space macOS frees by itself when needed")
+            stat("Free", disk.free, AnyShapeStyle(.quaternary))
         }
-        .padding(20)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func segment<S: ShapeStyle>(_ style: S, width: Double) -> some View {
-        Rectangle().fill(style).frame(width: max(width, 0))
-    }
-
-    private func legend(_ color: Color, _ title: String, _ value: Int64) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(title).foregroundStyle(.secondary)
-            Text(value.formattedBytes).monospacedDigit()
+    private func stat(_ title: String, _ value: Int64, _ style: AnyShapeStyle, help: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(style).frame(width: 9, height: 9)
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
+            Text(value.formattedBytes).font(.statValue).contentTransition(.numericText())
         }
+        .card(padding: 14)
+        .help(help ?? title)
+        .accessibilityElement(children: .combine)
     }
 }
 
+// MARK: Safety
+
 struct SafetyCard: View {
-    private let points: [(String, String)] = [
-        ("lock.shield", "Only works inside your home folder, in a fixed list of cache, log and download locations. System files are never touched."),
-        ("app.badge.checkmark", "Files of apps and tools that are currently running are skipped, and re-checked right before removal."),
-        ("icloud", "iCloud, CloudKit, keychains and Apple system caches are always protected."),
-        ("arrow.uturn.backward", "By default everything is moved to the Trash, so you can undo. Every action is logged."),
-        ("hand.raised", "No administrator password, no helper tools, no “language file” removal that would break app signatures."),
+    private let points: [(String, String, String)] = [
+        ("house.fill", "Home folder only", "A fixed list of cache, log and download locations. System files are never touched."),
+        ("app.badge.checkmark.fill", "Nothing in use", "Files of running apps are skipped, and everything is re-checked right before removal."),
+        ("lock.icloud.fill", "Protected data", "iCloud, keychains, backups and Apple system data are always left alone."),
+        ("arrow.uturn.backward.circle.fill", "Undo anytime", "By default everything goes to the Trash, and History can put it back."),
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Label("Built for safety", systemImage: "checkmark.shield.fill")
                 .font(.headline)
                 .foregroundStyle(.green)
-            ForEach(points, id: \.1) { icon, text in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: icon).frame(width: 20).foregroundStyle(.secondary)
-                    Text(text)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .top),
+                                GridItem(.flexible(), spacing: 18, alignment: .top)],
+                      alignment: .leading, spacing: 14) {
+                ForEach(points, id: \.1) { icon, title, text in
+                    HStack(alignment: .top, spacing: 10) {
+                        IconTile(symbol: icon, color: .green, size: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(.callout.weight(.semibold))
+                            Text(text).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
                 }
-                .font(.callout)
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.green.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+        .card()
     }
 }
 
@@ -178,17 +240,9 @@ struct FullDiskAccessBanner: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.lock.fill").font(.title2).foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Some locations could not be read").font(.headline)
-                Text("macOS protects a few folders such as the Trash. Grant MacCleaner Full Disk Access in System Settings to include them, then scan again.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer()
+        NoticeCard(kind: .warning, symbol: "lock.fill", title: "Some locations could not be read",
+                   message: "macOS protects a few folders such as the Trash. Grant MacCleaner Full Disk Access to include them, then scan again.") {
             Button("Open Settings") { model.openFullDiskAccessSettings() }
         }
-        .padding(16)
-        .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
     }
 }

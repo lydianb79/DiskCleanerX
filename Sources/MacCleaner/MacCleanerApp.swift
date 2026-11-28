@@ -15,6 +15,12 @@ enum Entry {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        // For screenshots and testing: MC_APPEARANCE=light|dark forces an appearance.
+        switch ProcessInfo.processInfo.environment["MC_APPEARANCE"] {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -38,6 +44,9 @@ struct MacCleanerApp: App {
         .defaultSize(width: 1120, height: 860)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appInfo) {
+                Button("About MacCleaner") { AboutPanel.show() }
+            }
             CommandMenu("Cleanup") {
                 Button("Scan") { model.scan() }
                     .keyboardShortcut("r")
@@ -87,5 +96,24 @@ enum DryRun {
             }
         }
         print("\nSelected by default: \(total.formattedBytes)")
+    }
+}
+
+/// The standard About window with a short description and a link to the project.
+enum AboutPanel {
+    static func show() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let credits = NSMutableAttributedString(
+            string: "Free up disk space – safely.\nOnly data your Mac can rebuild is removed, and you review everything first.\n\n",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+                         .paragraphStyle: paragraph])
+        credits.append(NSAttributedString(
+            string: "github.com/lydianb79/MacCleaner",
+            attributes: [.font: NSFont.systemFont(ofSize: 11),
+                         .link: URL(string: "https://github.com/lydianb79/MacCleaner")!,
+                         .paragraphStyle: paragraph]))
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.activate(ignoringOtherApps: true)
     }
 }

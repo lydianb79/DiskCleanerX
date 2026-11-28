@@ -253,7 +253,7 @@ public struct DiskScanner: Sendable {
                 if candidate.root.applyRecentRule, let newest = m.newest,
                    now.timeIntervalSince(newest) < options.recentWindow {
                     preselect = false
-                    note = "Used \(relative.localizedString(for: newest, relativeTo: now)) – not selected automatically"
+                    note = "Recently used – not selected automatically"
                 }
             case .leftovers:
                 if let id = Self.bundleIdentifier(fromEntry: child.lastPathComponent) {

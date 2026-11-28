@@ -13,24 +13,26 @@ extension CategoryID {
         }
     }
 
+    /// Icon-tile colours: one calm family per group (cleanup = blues/teals, developer = indigo/purple,
+    /// your files = warm), so the sidebar reads as a whole instead of a rainbow.
     var tint: Color {
         switch self {
         case .userCaches: return .blue
+        case .webCaches: return .cyan
         case .userLogs: return .gray
-        case .leftovers: return .mint
+        case .leftovers: return .teal
         case .xcodeDerivedData: return .indigo
-        case .simulatorCaches: return .teal
+        case .simulatorCaches: return .indigo
         case .xcodeDeviceSupport: return .purple
-        case .devPackageCaches: return .brown
-        case .toolCleanups: return .cyan
-        case .trash: return .red
-        case .installers: return .orange
-        case .oldDownloads: return .green
-        case .largeFiles: return .pink
-        case .duplicates: return .yellow
-        case .webCaches: return .teal
-        case .installerImages: return .orange
-        case .hiddenData: return .purple
+        case .devPackageCaches: return .purple
+        case .toolCleanups: return .indigo
+        case .trash: return .gray
+        case .installers: return .blue
+        case .installerImages: return .teal
+        case .oldDownloads: return .orange
+        case .largeFiles: return .orange
+        case .duplicates: return .pink
+        case .hiddenData: return .pink
         case .uninstall: return .red
         }
     }
@@ -38,6 +40,7 @@ extension CategoryID {
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("didShowWelcome") private var didShowWelcome = false
 
     var body: some View {
         NavigationSplitView {
@@ -98,8 +101,14 @@ struct ContentView: View {
         .overlay {
             if model.isCleaning {
                 CleaningOverlay(progress: model.cleanProgress)
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: model.isCleaning)
+        .sheet(isPresented: Binding(get: { !didShowWelcome }, set: { if !$0 { didShowWelcome = true } })) {
+            WelcomeView { didShowWelcome = true }
+        }
+        .tint(Brand.accent)
         .frame(minWidth: 960, minHeight: 680)
     }
 }
@@ -129,7 +138,8 @@ struct SidebarView: View {
 
     private var list: some View {
         List(selection: $model.pane) {
-            Label("Overview", systemImage: "gauge.with.dots.needle.33percent")
+            SidebarLabel(title: "Overview", symbol: "gauge.with.dots.needle.67percent", color: Brand.accent,
+                         useBrandGradient: true)
                 .tag(Pane.overview)
             Section("Cleanup") {
                 ForEach(Catalog.all.filter { !$0.personal }) { category in
@@ -144,13 +154,13 @@ struct SidebarView: View {
                 }
             }
             Section("Tools") {
-                Label("Space Lens", systemImage: "chart.pie")
+                SidebarLabel(title: "Space Lens", symbol: "chart.pie.fill", color: .purple)
                     .tag(Pane.spaceLens)
-                Label("System Data", systemImage: "questionmark.folder")
+                SidebarLabel(title: "System Data", symbol: "questionmark.folder.fill", color: .indigo)
                     .tag(Pane.systemData)
-                Label("Uninstaller", systemImage: "xmark.app")
+                SidebarLabel(title: "Uninstaller", symbol: "xmark.app.fill", color: .red)
                     .tag(Pane.uninstaller)
-                Label("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                SidebarLabel(title: "History", symbol: "clock.arrow.circlepath", color: .gray)
                     .tag(Pane.history)
             }
         }
@@ -163,12 +173,8 @@ struct CategoryRow: View {
     let category: CleanCategory
 
     var body: some View {
-        HStack(spacing: 8) {
-            SelectionBox(state: model.selectionState(category.id)) { model.toggleCategory(category.id) }
-                .disabled(model.items(category.id).isEmpty || model.isCleaning)
-            Image(systemName: category.symbol)
-                .foregroundStyle(category.id.tint)
-                .frame(width: 18)
+        HStack(spacing: 9) {
+            IconTile(symbol: category.symbol, color: category.id.tint)
             Text(category.id.sidebarTitle ?? category.title)
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -177,12 +183,30 @@ struct CategoryRow: View {
                     .foregroundStyle(.orange)
                     .help("Waiting for you to allow access in a macOS dialog")
             } else if model.isScanning(category.id) {
-                ProgressView().controlSize(.small)
+                ProgressView().controlSize(.mini)
             } else if let result = model.results[category.id] {
-                Text(result.totalSize.formattedBytes)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                SizeBadge(text: result.items.isEmpty ? "–" : result.totalSize.formattedBytes,
+                          highlighted: model.selectionState(category.id) != .none)
             }
+            SelectionBox(state: model.selectionState(category.id)) { model.toggleCategory(category.id) }
+                .disabled(model.items(category.id).isEmpty || model.isCleaning)
+                .opacity(model.items(category.id).isEmpty ? 0.35 : 1)
+                .accessibilityLabel("Select all of \(category.title)")
+        }
+    }
+}
+
+/// A sidebar entry with a System Settings–style icon tile.
+struct SidebarLabel: View {
+    let title: String
+    let symbol: String
+    var color: Color = Brand.accent
+    var useBrandGradient = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            IconTile(symbol: symbol, color: color, useBrandGradient: useBrandGradient)
+            Text(title).lineLimit(1)
         }
     }
 }
@@ -209,17 +233,10 @@ struct PermissionWaitBanner: View {
     var body: some View {
         if !model.permissionWaitCategories.isEmpty {
             let names = model.permissionWaitCategories.map { Catalog.category($0).title }.joined(separator: ", ")
-            HStack(spacing: 12) {
-                Image(systemName: "hand.raised.fill").font(.title2).foregroundStyle(.orange)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Waiting for your permission").font(.headline)
-                    Text("macOS is asking whether MacCleaner may read one of your folders (\(names)). Look for the dialog and click “Allow” – the other categories keep scanning meanwhile.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
+            NoticeCard(kind: .warning, symbol: "hand.raised.fill", title: "Waiting for your permission",
+                       message: "macOS is asking whether MacCleaner may read one of your folders (\(names)). Look for the dialog and click “Allow” – the other categories keep scanning meanwhile.") {
+                EmptyView()
             }
-            .padding(16)
-            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }
@@ -230,15 +247,22 @@ struct CleaningOverlay: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.black.opacity(0.25)).ignoresSafeArea()
-            VStack(spacing: 14) {
-                ProgressView(value: progress)
-                    .frame(width: 260)
-                Text("Cleaning… \(Int(progress * 100))%")
-                    .font(.headline)
+            VStack(spacing: 16) {
+                ZStack {
+                    ProgressRing(progress: progress, lineWidth: 9)
+                    Text("\(Int(progress * 100))%").font(.statValue)
+                }
+                .frame(width: 96, height: 96)
+                Text("Cleaning…").font(.headline)
+                Text("Every item is checked again before it is removed.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(28)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .padding(32)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .shadow(radius: 20)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Cleaning, \(Int(progress * 100)) percent")
     }
 }
 
@@ -248,30 +272,19 @@ struct DockerNoticeBanner: View {
 
     var body: some View {
         if model.dockerNotRunning || model.dockerStarting {
-            HStack(spacing: 12) {
-                Image(systemName: "shippingbox.circle.fill").font(.title).foregroundStyle(.cyan)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.dockerStarting ? "Starting Docker Desktop…" : "Docker Desktop is not running")
-                        .font(.headline)
-                    Text(model.dockerStarting
-                         ? "MacCleaner checks Docker's build cache and unused images as soon as its engine is ready."
-                         : "Docker's build cache and unused images can only be measured and cleared while Docker is running.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    if let message = model.dockerStartMessage {
-                        Text(message).font(.callout).foregroundStyle(.orange)
-                    }
-                }
-                Spacer()
+            NoticeCard(kind: .info, symbol: "shippingbox.fill",
+                       title: model.dockerStarting ? "Starting Docker Desktop…" : "Docker Desktop is not running",
+                       message: model.dockerStartMessage ?? (model.dockerStarting
+                           ? "MacCleaner checks Docker's build cache and unused images as soon as its engine is ready."
+                           : "Docker's build cache and unused images can only be measured and cleared while Docker is running.")) {
                 if model.dockerStarting {
                     ProgressView().controlSize(.small)
                 } else {
                     Button("Open Docker Desktop") { model.startDockerAndRescan() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandSmall)
                         .disabled(model.isScanning || model.isCleaning)
                 }
             }
-            .padding(16)
-            .background(.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }

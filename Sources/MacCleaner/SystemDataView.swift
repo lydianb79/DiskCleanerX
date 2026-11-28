@@ -32,19 +32,8 @@ struct SystemDataView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "questionmark.folder")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 50, height: 50)
-                        .background(Color.indigo.gradient, in: RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("What is “System Data”?").font(.title2.weight(.semibold))
-                        Text("Storage settings put everything that doesn't fit another category under System Data. Here is what it consists of on this Mac – and what you can do about each part. Measuring only reads; nothing is changed.")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
+                PageHeader(symbol: "questionmark.folder.fill", color: .indigo, title: "What is “System Data”?",
+                           subtitle: "Storage settings put everything that doesn't fit another category under System Data. Here is what it consists of on this Mac – and what you can do about each part. Measuring only reads.")
                 HStack {
                     if model.loading {
                         ProgressView().controlSize(.small)

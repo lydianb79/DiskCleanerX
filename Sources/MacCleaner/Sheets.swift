@@ -20,34 +20,26 @@ struct ConfirmCleanView: View {
         let commands = items.compactMap(\.action)
 
         VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .background(LinearGradient(colors: [.cyan, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Clean \(model.selectedBytes.formattedBytes)?").font(.title2.weight(.semibold))
-                    Text("\(items.count) item\(items.count == 1 ? "" : "s") will be removed.").foregroundStyle(.secondary)
-                }
-            }
+            PageHeader(symbol: "sparkles", useBrandGradient: true,
+                       title: "Clean \(model.selectedBytes.formattedBytes)?",
+                       subtitle: "\(items.count) item\(items.count == 1 ? "" : "s") from \(groups.count) categor\(groups.count == 1 ? "y" : "ies")")
 
             VStack(spacing: 0) {
-                ForEach(groups, id: \.0.id) { category, count, bytes in
-                    HStack {
-                        Image(systemName: category.symbol).foregroundStyle(category.id.tint).frame(width: 22)
+                ForEach(Array(groups.enumerated()), id: \.element.0.id) { index, group in
+                    let (category, count, bytes) = group
+                    HStack(spacing: 10) {
+                        IconTile(symbol: category.symbol, color: category.id.tint)
                         Text(category.title)
-                        Text("· \(count)").foregroundStyle(.secondary)
+                        Text("\(count)").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Text(bytes.formattedBytes).monospacedDigit()
                     }
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 8)
                     .padding(.horizontal, 12)
-                    Divider()
+                    if index < groups.count - 1 { Divider().padding(.leading, 44) }
                 }
             }
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+            .card(padding: 4)
 
             Picker("Removal method", selection: $modeRaw) {
                 ForEach(RemovalMode.allCases) { Text($0.title).tag($0.rawValue) }
@@ -79,12 +71,12 @@ struct ConfirmCleanView: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(mode == .moveToTrash ? "Move to Trash" : "Delete", role: .destructive) {
+                Button(mode == .moveToTrash ? "Move to Trash" : "Delete") {
                     dismiss()
                     model.clean()
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandSmall)
             }
         }
         .padding(24)
@@ -106,14 +98,21 @@ struct ResultView: View {
     @State private var emptying = false
     @State private var emptied: (freed: Int64, failures: [CleanOutcome.Failure])?
     @State private var confirmEmpty = false
+    @State private var appeared = false
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: outcome.removedIDs.isEmpty ? "exclamationmark.circle" : "checkmark.seal.fill")
-                .font(.system(size: 52))
-                .foregroundStyle(outcome.removedIDs.isEmpty ? Color.orange : Color.green)
+            Image(systemName: outcome.removedIDs.isEmpty ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                .font(.system(size: 64, weight: .semibold))
+                .foregroundStyle(outcome.removedIDs.isEmpty ? AnyShapeStyle(Color.orange) : AnyShapeStyle(Brand.gradient))
+                .symbolEffect(.bounce, value: appeared)
+                .shadow(color: Brand.indigo.opacity(outcome.removedIDs.isEmpty ? 0 : 0.35), radius: 14, y: 4)
+                .onAppear { appeared = true }
+                .accessibilityHidden(true)
+            Text(outcome.removedIDs.isEmpty ? "Nothing was removed" : "All done")
+                .font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(.secondary)
             if outcome.deletedBytes > 0 {
-                Text("\(outcome.deletedBytes.formattedBytes) freed").font(.title.weight(.bold))
+                Text("\(outcome.deletedBytes.formattedBytes) freed").font(.heroTitle)
             }
             if let emptied {
                 Text("\(emptied.freed.formattedBytes) deleted from the Trash")
@@ -124,7 +123,7 @@ struct ResultView: View {
                 }
             } else if outcome.trashedBytes > 0 {
                 Text("\(outcome.trashedBytes.formattedBytes) moved to the Trash")
-                    .font(outcome.deletedBytes > 0 ? .title3 : .title.weight(.bold))
+                    .font(outcome.deletedBytes > 0 ? .title3 : .heroTitle)
                 Text("The space is freed once these items are deleted from the Trash. You can still put them back from History until then.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -178,10 +177,10 @@ struct ResultView: View {
                 Button("Scan Again") { dismiss(); model.scan() }
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandSmall)
             }
         }
-        .padding(24)
+        .padding(28)
         .frame(width: 480)
     }
 }
