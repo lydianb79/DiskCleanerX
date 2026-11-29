@@ -43,7 +43,7 @@ macOS has no good built-in way to reclaim space taken by caches, logs, build pro
 | App Caches | `~/Library/Caches/*` | yes, unless used in the last 24 h |
 | App Web Caches | `Cache`, `Code Cache`, `GPUCache` … inside Application Support of web-based apps (Slack, Discord, VS Code, Claude …) | yes, unless the app is running |
 | Log Files | `~/Library/Logs/*` | yes |
-| App Leftovers | saved state, web storage and support files of **uninstalled** apps, including plain-named folders like `Application Support/LM Studio` | saved state and web storage only |
+| App Leftovers | saved state, web storage, support files, sandbox and group containers and login items of **uninstalled** apps, including plain-named folders like `Application Support/LM Studio`. Leftover background items in `/Library` are shown so you can remove them in Finder | saved state and web storage only |
 | Xcode Derived Data | `~/Library/Developer/Xcode/DerivedData/*` | yes, unless used recently |
 | Simulator Caches | `~/Library/Developer/CoreSimulator/Caches/*` | yes, unless used recently |
 | Device Support Files | `~/Library/Developer/Xcode/*OS DeviceSupport/*` | no |
@@ -87,7 +87,7 @@ The Storage panel recalculates slowly. After a cleanup the System Data figure ma
 * **Nothing in use.** Files of running apps are skipped. So are Xcode data during a build, package caches while their tool runs, mounted disk images and unfinished downloads.
 * **Checked twice.** Every item is validated while scanning **and again right before removal**.
 * **Duplicates are compared by content (SHA-256).** The oldest copy is always kept and never listed. Software projects and build folders are never searched, because duplicates there are intentional.
-* **Leftovers are conservative.** If any installed app comes from the same vendor, the folder counts as still in use. A plain-named folder (like `LM Studio`) only counts as a leftover if it has the typical structure of an app's data and no installed or running app has that name.
+* **Leftovers are conservative.** If any installed app comes from the same vendor, the folder counts as still in use. A plain-named folder (like `LM Studio`) only counts as a leftover if it has the typical structure of an app's data and no installed or running app has that name. Nothing counts as a leftover if Spotlight finds an app, plug-in or extension with that ID anywhere, including on external drives. A group container only counts when no installed app declares that group in its code signature. A login item only counts when the program it starts is gone, or it's a privileged helper whose app is gone. Containers and group containers always go to the Trash, and items outside your home folder are only shown, never touched.
 * **Hidden folders only from a fixed list.** Only the listed folders can be removed, always as a whole and never their contents. They are never preselected, and they are skipped while their app or tool runs.
 * **The uninstaller is strict.** Files are only included if they carry the app's exact identifier, or a name no other installed app uses. The app bundle must be in Applications; Apple apps and MacCleaner itself are refused. Nothing is removed while the app runs, and everything goes to the Trash.
 * **Developer tools clean up after themselves.** MacCleaner runs the tool's own official command instead of deleting its files. Docker containers and volumes are never touched.

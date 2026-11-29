@@ -44,10 +44,12 @@ final class FeatureTests: XCTestCase {
 
     private func url(_ rel: String) -> URL { home.appendingPathComponent(rel) }
 
-    private func scanner(exclusions: [String] = [], installed: Set<String> = []) -> DiskScanner {
+    private func scanner(exclusions: [String] = [], installed: Set<String> = [],
+                         appGroups: Set<String> = ["group.com.installed.shared"]) -> DiskScanner {
         DiskScanner(home: home, running: RunningSoftware(),
-                options: ScanOptions(recentWindow: 0, largeFileBytes: 30_000, duplicateMinBytes: 1, exclusions: exclusions),
-                mountedImages: [], isInstalled: { installed.contains($0) })
+                options: ScanOptions(recentWindow: 0, largeFileBytes: 30_000, duplicateMinBytes: 1, exclusions: exclusions,
+                                     includeSystemLaunchItems: false),
+                mountedImages: [], isInstalled: { installed.contains($0) }, declaredAppGroups: { appGroups })
     }
 
     // MARK: Guard
@@ -97,6 +99,124 @@ final class FeatureTests: XCTestCase {
         // Saved state is preselected, Application Support never is.
         XCTAssertEqual(result.items.first { $0.name == "com.gone.app.savedState" }?.preselect, true)
         XCTAssertEqual(result.items.first { $0.name == "com.gone.app" }?.preselect, false)
+    }
+
+    func testOrphanedContainersAreListedButNeverPreselected() throws {
+        for dir in ["com.gone.sandboxed/Data/Library", "com.installed.app/Data", "com.apple.Notes/Data",
+                    "7BAFC8CC-4993-427B-8821-A8C7437326A2/Data", "com.gone.notacontainer"] {
+            try fm.createDirectory(at: url("Library/Containers/" + dir), withIntermediateDirectories: true)
+        }
+        for file in ["com.gone.sandboxed/Data/Library/model.bin", "com.installed.app/Data/x",
+                     "com.apple.Notes/Data/x", "7BAFC8CC-4993-427B-8821-A8C7437326A2/Data/x",
+                     "com.gone.notacontainer/x"] {
+            try write("Library/Containers/" + file, size: 5000)
+        }
+        let items = scanner(installed: ["com.installed.app"]).scan(Catalog.category(.leftovers)).items
+            .filter { $0.rootPath == Catalog.containersRoot }
+        XCTAssertEqual(items.map(\.name), ["com.gone.sandboxed"])
+        XCTAssertEqual(items.first?.preselect, false)
+        XCTAssertTrue(items.first?.note?.contains("sandbox data") == true)
+    }
+
+    func testContainersAlwaysGoToTheTrash() throws {
+        try fm.createDirectory(at: url("Library/Containers/com.gone.trashme/Data"), withIntermediateDirectories: true)
+        try write("Library/Containers/com.gone.trashme/Data/x", size: 5000)
+        let items = scanner().scan(Catalog.category(.leftovers)).items.filter { $0.name == "com.gone.trashme" }
+        XCTAssertEqual(items.count, 1)
+        let outcome = Cleaner(home: home).clean(items, mode: .deletePermanently, running: RunningSoftware())
+        defer { for t in outcome.trashed { try? fm.removeItem(at: t.url) } }
+        XCTAssertEqual(outcome.deletedBytes, 0, "a container is never deleted permanently")
+        XCTAssertEqual(outcome.trashed.count, 1)
+        XCTAssertFalse(fm.fileExists(atPath: url("Library/Containers/com.gone.trashme").path))
+    }
+
+    private func writeLaunchItem(_ name: String, _ plist: [String: Any]) throws -> URL {
+        let dir = url("Library/LaunchAgents")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent(name)
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: file)
+        return file
+    }
+
+    func testOnlyLoginItemsWhoseProgramIsGoneAreOrphans() throws {
+        let gone = try writeLaunchItem("com.gone.helper.plist",
+                                       ["Label": "com.gone.helper", "ProgramArguments": ["/nonexistent/gone/helper", "-x"]])
+        let brew = try writeLaunchItem("homebrew.mxcl.postgresql.plist",
+                                       ["Label": "homebrew.mxcl.postgresql", "Program": "/bin/sh"])
+        let installed = try writeLaunchItem("com.installed.app.agent.plist",
+                                            ["Label": "com.installed.app.agent", "Program": "/nonexistent/x",
+                                             "AssociatedBundleIdentifiers": ["com.installed.app"]])
+        let apple = try writeLaunchItem("com.apple.thing.plist", ["Label": "com.apple.thing", "Program": "/nonexistent/y"])
+        let relative = try writeLaunchItem("com.gone.relative.plist", ["Label": "com.gone.relative", "Program": "helper"])
+        let notInstalled: (String) -> Bool = { $0 == "com.installed.app" }
+        XCTAssertNotNil(LaunchItems.orphan(at: gone, isInstalled: notInstalled))
+        XCTAssertNil(LaunchItems.orphan(at: brew, isInstalled: notInstalled), "its program still exists")
+        XCTAssertNil(LaunchItems.orphan(at: installed, isInstalled: notInstalled), "its app is installed")
+        XCTAssertNil(LaunchItems.orphan(at: apple, isInstalled: notInstalled), "Apple's items are never touched")
+        XCTAssertNil(LaunchItems.orphan(at: relative, isInstalled: notInstalled), "no absolute program path")
+        // A privileged helper whose app is gone counts even though the helper file still exists.
+        let helper = LaunchItems.orphan(at: gone, isInstalled: notInstalled, fileExists: { _ in true })
+        XCTAssertNil(helper, "an existing program outside PrivilegedHelperTools is left alone")
+        let blessed = try writeLaunchItem("com.gone.blessed.plist", ["Label": "com.gone.blessed",
+                                                                    "Program": "/Library/PrivilegedHelperTools/com.gone.blessed"])
+        XCTAssertEqual(LaunchItems.orphan(at: blessed, isInstalled: notInstalled, fileExists: { _ in true })?.programExists, true)
+
+        let items = scanner(installed: ["com.installed.app"]).scan(Catalog.category(.leftovers)).items
+            .filter { $0.rootPath == LaunchItems.userRoot }
+        XCTAssertEqual(Set(items.map(\.name)), ["com.gone.helper.plist", "com.gone.blessed.plist"])
+        XCTAssertTrue(items.allSatisfy { !$0.preselect })
+    }
+
+    func testGroupContainerOwnerParsing() {
+        XCTAssertEqual(DiskScanner.groupContainerOwner("RTW788AXG3.group.com.skylum.luminarneo"), "com.skylum.luminarneo")
+        XCTAssertEqual(DiskScanner.groupContainerOwner("FN2V63AD2J.com.tencent"), "com.tencent")
+        XCTAssertEqual(DiskScanner.groupContainerOwner("group.net.whatsapp.family"), "net.whatsapp.family")
+        XCTAssertNil(DiskScanner.groupContainerOwner("group.com.apple.notes"))
+        XCTAssertNil(DiskScanner.groupContainerOwner("243LU875E5.groups.com.apple.podcasts"))
+        XCTAssertNil(DiskScanner.groupContainerOwner("group.is.workflow.my.app"), "Shortcuts belongs to Apple")
+        XCTAssertNil(DiskScanner.groupContainerOwner("UBF8T346G9.Office"))
+    }
+
+    func testGroupContainersDeclaredByAnInstalledAppAreKept() throws {
+        for name in ["RTW788AXG3.group.com.gone.photo", "FN2V63AD2J.com.gonevendor",
+                     "group.com.facebook.family",          // declared by an installed app of another vendor
+                     "group.com.installed.shared", "TEAMID1234.com.installed.app", "group.com.apple.notes"] {
+            try fm.createDirectory(at: url("Library/Group Containers/\(name)/Library"), withIntermediateDirectories: true)
+            try write("Library/Group Containers/\(name)/Library/data", size: 5000)
+        }
+        let groups: Set<String> = ["group.com.installed.shared", "group.com.facebook.family"]
+        let items = scanner(installed: ["com.installed.app"], appGroups: groups).scan(Catalog.category(.leftovers)).items
+            .filter { $0.rootPath == Catalog.groupContainersRoot }
+        XCTAssertEqual(Set(items.map(\.name)), ["RTW788AXG3.group.com.gone.photo", "FN2V63AD2J.com.gonevendor"])
+        XCTAssertTrue(items.allSatisfy { !$0.preselect })
+
+        // If no app's groups could be read, no group container is ever listed.
+        let none = scanner(appGroups: []).scan(Catalog.category(.leftovers)).items
+            .filter { $0.rootPath == Catalog.groupContainersRoot }
+        XCTAssertTrue(none.isEmpty)
+    }
+
+    func testWebKitDataOfRemovedAppsIsALeftover() throws {
+        for dir in ["com.gone.webapp/WebsiteData", "com.installed.app/WebsiteData", "Databases"] {
+            try fm.createDirectory(at: url("Library/WebKit/" + dir), withIntermediateDirectories: true)
+        }
+        try write("Library/WebKit/com.gone.webapp/WebsiteData/x", size: 5000)
+        try write("Library/WebKit/com.installed.app/WebsiteData/x", size: 5000)
+        try write("Library/WebKit/Databases/x", size: 5000)
+        let names = scanner(installed: ["com.installed.app"]).scan(Catalog.category(.leftovers)).items
+            .filter { $0.rootPath == "Library/WebKit" }.map(\.name)
+        XCTAssertEqual(names, ["com.gone.webapp"])
+    }
+
+    func testDeclaredAppGroupsAreReadFromSignatures() {
+        // Messages, a signed system app, declares app groups in its entitlements.
+        XCTAssertFalse(InstalledApps.appGroups(ofBundleAt: "/System/Applications/Messages.app").isEmpty)
+        XCTAssertTrue(InstalledApps.appGroups(ofBundleAt: "/nonexistent.app").isEmpty)
+    }
+
+    func testSpotlightCheckNeverGuessesNotInstalled() {
+        // An ID Spotlight cannot be asked about safely counts as installed.
+        XCTAssertTrue(InstalledApps.spotlightFinds("com.bad' || true"))
     }
 
     func testBundleIdentifierParsing() {

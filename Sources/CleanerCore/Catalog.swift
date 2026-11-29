@@ -162,13 +162,17 @@ public enum Catalog {
         CleanCategory(
             id: .leftovers, kind: .leftovers,
             title: "App Leftovers",
-            summary: "Saved window state, web storage and support files of apps that are no longer installed on this Mac.",
-            safetyNote: "Only folders named after an app ID that macOS cannot find are listed. Application Support folders are never selected automatically – an app on an external drive may still need them.",
+            summary: "Saved window state, web storage, support files, web data, sandbox and group containers and login items of apps that are no longer installed on this Mac.",
+            safetyNote: "Only folders named after an app ID that macOS cannot find anywhere – no app, plug-in or extension – are listed. A login item only counts when the program it starts is gone. A group container only counts when no installed app declares that group. Application Support folders, containers and login items are never selected automatically, and containers always go to the Trash. Items in /Library are only shown – removing them needs an administrator.",
             symbol: "puzzlepiece.extension",
             roots: [
                 ScanRoot("Library/Saved Application State", checkOwningApp: true),
                 ScanRoot("Library/HTTPStorages", checkOwningApp: true),
+                ScanRoot("Library/WebKit", checkOwningApp: true),
                 ScanRoot("Library/Application Support", checkOwningApp: true, preselect: false),
+                ScanRoot(Catalog.containersRoot, checkOwningApp: true, preselect: false),
+                ScanRoot(Catalog.groupContainersRoot, checkOwningApp: true, preselect: false),
+                ScanRoot(LaunchItems.userRoot, checkOwningApp: true, preselect: false),
             ],
             preselect: true),
 
@@ -321,6 +325,11 @@ public enum Catalog {
     }
 
     /// All directories MacCleaner is allowed to remove children from.
+    /// Sandbox containers: one folder per sandboxed app or extension, named after its bundle ID.
+    public static let containersRoot = "Library/Containers"
+    /// Data an app shares with its extensions or sibling apps, named after an app group ("TEAMID.com.foo", "group.com.foo").
+    public static let groupContainersRoot = "Library/Group Containers"
+
     public static var allRootPaths: [String] {
         Array(Set(every.flatMap { $0.roots.map(\.relativePath) })).sorted()
     }

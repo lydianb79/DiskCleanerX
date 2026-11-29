@@ -111,7 +111,10 @@ public struct Cleaner: Sendable {
             }
 
             let category = Catalog.category(item.category)
-            let permanent = category.alwaysPermanent || (mode == .deletePermanently && !category.personal)
+            // A container can hold an app's documents and settings, so it always goes to the Trash.
+            let forceTrash = category.personal || item.rootPath == Catalog.containersRoot
+                || item.rootPath == Catalog.groupContainersRoot
+            let permanent = !forceTrash && (category.alwaysPermanent || mode == .deletePermanently)
             do {
                 if permanent {
                     try fm.removeItem(at: item.url)

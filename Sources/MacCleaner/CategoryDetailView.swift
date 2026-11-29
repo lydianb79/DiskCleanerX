@@ -148,8 +148,9 @@ struct CategoryDetailView: View {
     @ViewBuilder
     private func skippedPanel(_ result: CategoryResult) -> some View {
         let inUse = result.skipped.filter(\.inUse)
-        let protected = result.skipped.filter { !$0.inUse }
-        if !inUse.isEmpty || !protected.isEmpty {
+        let protected = result.skipped.filter { !$0.inUse && !$0.needsAdmin }
+        let adminOnly = result.skipped.filter(\.needsAdmin)
+        if !inUse.isEmpty || !protected.isEmpty || !adminOnly.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !inUse.isEmpty {
@@ -164,6 +165,16 @@ struct CategoryDetailView: View {
                         if let message = model.quitMessages[category.id] {
                             Text(message).font(.caption).foregroundStyle(.orange)
                         }
+                    }
+                    if !adminOnly.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("Left behind in /Library – needs an administrator", systemImage: "person.badge.key")
+                                .font(.callout.weight(.semibold))
+                            Text("MacCleaner never changes files outside your home folder. Move these to the Trash in Finder (you will be asked for your password), then restart your Mac.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(adminOnly) { AdminItemRow(item: $0) }
                     }
                     if !protected.isEmpty {
                         DisclosureGroup(isExpanded: $showSkipped) {
@@ -294,6 +305,32 @@ struct InUseRow: View {
                 .help("Asks the app to quit normally – it can still ask you to save – then scans again")
                 .disabled(model.isScanning || model.isCleaning)
             }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+struct AdminItemRow: View {
+    let item: SkippedItem
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.url.pathExtension == "plist" ? "gearshape.2" : "terminal")
+                .foregroundStyle(.secondary).frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.url.path).lineLimit(1).truncationMode(.middle)
+                Text(item.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer()
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help("Show in Finder")
+            .accessibilityLabel("Show \(item.name) in Finder")
         }
         .padding(.vertical, 2)
     }

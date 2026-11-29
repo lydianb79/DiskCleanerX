@@ -46,13 +46,16 @@ public struct SkippedItem: Sendable, Identifiable, Hashable {
     public let inUse: Bool
     /// Running apps (bundle IDs) that block this item – quitting them makes it cleanable.
     public let blockingApps: [String]
+    /// Outside the home folder (e.g. /Library/LaunchDaemons): only an administrator can remove it.
+    public let needsAdmin: Bool
     private let displayName: String?
 
     public var name: String { displayName ?? url.lastPathComponent }
 
     public init(url: URL, size: Int64?, reason: String, displayName: String? = nil,
-                inUse: Bool = false, blockingApps: [String] = []) {
+                inUse: Bool = false, blockingApps: [String] = [], needsAdmin: Bool = false) {
         self.inUse = inUse
+        self.needsAdmin = needsAdmin
         self.blockingApps = blockingApps
         self.url = url
         self.size = size
@@ -91,9 +94,13 @@ public struct ScanOptions: Sendable {
     public var duplicateMinBytes: Int64
     /// Absolute paths the user never wants touched.
     public var exclusions: [String]
+    /// Also report orphaned login items and services in /Library (read-only; they need an administrator).
+    public var includeSystemLaunchItems: Bool
 
     public init(recentWindow: TimeInterval = 24 * 3600, oldDownloadsDays: Int = 90,
-                largeFileBytes: Int64 = 500_000_000, duplicateMinBytes: Int64 = 1_000_000, exclusions: [String] = []) {
+                largeFileBytes: Int64 = 500_000_000, duplicateMinBytes: Int64 = 1_000_000, exclusions: [String] = [],
+                includeSystemLaunchItems: Bool = true) {
+        self.includeSystemLaunchItems = includeSystemLaunchItems
         self.recentWindow = recentWindow
         self.oldDownloadsDays = oldDownloadsDays
         self.largeFileBytes = largeFileBytes
@@ -112,6 +119,8 @@ public struct DiskScanner: Sendable {
     let now: Date
     let isInstalled: @Sendable (String) -> Bool
     let isInstalledName: @Sendable (String) -> Bool
+    /// App groups (lowercased) declared by installed apps – only asked for when group containers are scanned.
+    let declaredAppGroups: @Sendable () -> Set<String>
 
     static let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "xip"]
     static let partialDownloadExtensions: Set<String> = ["download", "crdownload", "part", "partial", "opdownload"]
@@ -122,7 +131,8 @@ public struct DiskScanner: Sendable {
                 mountedImages: Set<String>? = nil,
                 now: Date = Date(),
                 isInstalled: (@Sendable (String) -> Bool)? = nil,
-                isInstalledName: (@Sendable (String) -> Bool)? = nil) {
+                isInstalledName: (@Sendable (String) -> Bool)? = nil,
+                declaredAppGroups: (@Sendable () -> Set<String>)? = nil) {
         self.home = home
         self.safety = SafetyGuard(home: home, exclusions: options.exclusions)
         self.running = running
@@ -131,6 +141,7 @@ public struct DiskScanner: Sendable {
         self.now = now
         self.isInstalled = isInstalled ?? InstalledApps.matcher()
         self.isInstalledName = isInstalledName ?? InstalledApps.nameMatcher()
+        self.declaredAppGroups = declaredAppGroups ?? { InstalledApps.declaredAppGroups() }
     }
 
     public func scan(_ category: CleanCategory, counter: ScanCounter = ScanCounter(),
@@ -148,6 +159,12 @@ public struct DiskScanner: Sendable {
             return scanWebCaches(category, counter: counter)
         case .uninstall:
             return CategoryResult(category: category.id)   // filled by the uninstaller, not by a scan
+        case .leftovers:
+            var result = scanChildren(category, counter: counter, isCancelled: isCancelled)
+            if options.includeSystemLaunchItems {
+                result.skipped += LaunchItems.systemOrphans(isInstalled: isInstalled)
+            }
+            return result
         default:
             return scanChildren(category, counter: counter, isCancelled: isCancelled)
         }
@@ -166,6 +183,8 @@ public struct DiskScanner: Sendable {
         var result = CategoryResult(category: category.id)
         let fm = FileManager.default
         var candidates: [Candidate] = []
+        let needsGroups = category.roots.contains { $0.relativePath == Catalog.groupContainersRoot }
+        let appGroups = needsGroups ? declaredAppGroups() : []
 
         // 1. Cheap filtering (sequential).
         for root in category.roots {
@@ -192,7 +211,17 @@ public struct DiskScanner: Sendable {
                 case .installers where !Self.installerExtensions.contains(ext): continue
                 case .oldDownloads where Self.installerExtensions.contains(ext): continue
                 case .leftovers:
-                    if let bundleID = Self.bundleIdentifier(fromEntry: name) {
+                    if root.relativePath == Catalog.groupContainersRoot {
+                        guard Self.groupContainerIsOrphaned(name, declaredGroups: appGroups,
+                                                            isInstalled: isInstalled) else { continue }
+                    } else if root.relativePath == LaunchItems.userRoot {
+                        guard LaunchItems.orphan(at: child, isInstalled: isInstalled) != nil else { continue }
+                    } else if root.relativePath == Catalog.containersRoot {
+                        // Only real containers (macOS creates a Data folder in each) whose ID no app,
+                        // plug-in or extension on this Mac claims. Folders named by UUID are skipped.
+                        guard Self.isContainer(child), let bundleID = Self.containerIdentifier(child),
+                              !isInstalled(bundleID) else { continue }
+                    } else if let bundleID = Self.bundleIdentifier(fromEntry: name) {
                         guard !isInstalled(bundleID) else { continue }
                     } else {
                         // Plain names ("LM Studio") only count with clear evidence: the folder has the typical
@@ -256,7 +285,15 @@ public struct DiskScanner: Sendable {
                     note = "Recently used – not selected automatically"
                 }
             case .leftovers:
-                if let id = Self.bundleIdentifier(fromEntry: child.lastPathComponent) {
+                if candidate.root.relativePath == Catalog.groupContainersRoot {
+                    note = "No installed app uses this group – data the app shared with its extensions"
+                } else if candidate.root.relativePath == LaunchItems.userRoot,
+                   let orphan = LaunchItems.orphan(at: child, isInstalled: isInstalled) {
+                    note = "Login item of an app that is no longer installed · \(orphan.explanation)"
+                } else if candidate.root.relativePath == Catalog.containersRoot {
+                    let id = Self.containerIdentifier(child) ?? child.lastPathComponent
+                    note = "App not installed (\(id)) – its sandbox data, which may include documents and settings"
+                } else if let id = Self.bundleIdentifier(fromEntry: child.lastPathComponent) {
                     note = "App not installed (\(id))"
                 } else {
                     note = "No app named “\(child.lastPathComponent)” is installed"
@@ -396,6 +433,50 @@ public struct DiskScanner: Sendable {
         }
         result.items.sort { $0.size > $1.size }
         return result
+    }
+
+    /// "TEAMID.group.com.foo.bar" → "com.foo.bar". Nil for Apple's groups and anything that is not reverse-DNS.
+    static func groupContainerOwner(_ name: String) -> String? {
+        var id = name
+        if id.range(of: #"^[A-Z0-9]{10}\."#, options: .regularExpression) != nil { id = String(id.dropFirst(11)) }
+        for prefix in ["group.", "groups."] where id.lowercased().hasPrefix(prefix) { id = String(id.dropFirst(prefix.count)) }
+        let lower = id.lowercased()
+        // Apple's own groups, including the Shortcuts app's legacy "is.workflow" ones.
+        guard !lower.hasPrefix("com.apple."), !lower.hasPrefix("is.workflow."),
+              id.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9_-]+)+$"#, options: .regularExpression) != nil else { return nil }
+        return id
+    }
+
+    /// A group container is a leftover only when no installed app declares the group in its signature
+    /// **and** no app from that developer is installed. If no app's groups could be read, nothing counts.
+    static func groupContainerIsOrphaned(_ name: String, declaredGroups: Set<String>,
+                                         isInstalled: (String) -> Bool) -> Bool {
+        guard !declaredGroups.isEmpty, let owner = groupContainerOwner(name) else { return false }
+        let lower = name.lowercased(), ownerLower = owner.lowercased()
+        if declaredGroups.contains(lower) { return false }
+        if declaredGroups.contains(where: { $0.hasSuffix("." + ownerLower) || $0 == ownerLower }) { return false }
+        // "com.tencent" names only the developer: the vendor rule decides ("any app from com.tencent?").
+        let probe = owner.split(separator: ".").count >= 3 ? owner : owner + ".app"
+        return !isInstalled(probe)
+    }
+
+    /// A sandbox container as macOS creates it: a folder holding a `Data` directory.
+    static func isContainer(_ url: URL) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.appendingPathComponent("Data").path, isDirectory: &isDir)
+            && isDir.boolValue
+    }
+
+    /// The bundle ID a container belongs to: from its metadata when readable, otherwise from the folder name.
+    /// Nil for anything that is not a third-party reverse-DNS ID (Apple's own containers are never listed).
+    static func containerIdentifier(_ url: URL) -> String? {
+        let metadata = url.appendingPathComponent(".com.apple.containermanagerd.metadata.plist")
+        if let data = try? Data(contentsOf: metadata),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+           let id = plist["MCMMetadataIdentifier"] as? String {
+            return bundleIdentifier(fromEntry: id)
+        }
+        return bundleIdentifier(fromEntry: url.lastPathComponent)
     }
 
     /// "com.foo.Bar" or "com.foo.Bar.savedState" → "com.foo.Bar"; anything that is not reverse-DNS → nil.
@@ -665,7 +746,90 @@ public enum InstalledApps {
                 if let id = Bundle(path: folder + "/" + name)?.bundleIdentifier { ids.insert(id.lowercased()) }
             }
         }
+        return ids.union(pluginBundleIDs()).union(registeredExtensionIDs())
+    }
+
+    /// App groups declared in the code signatures of installed apps and their embedded extensions and helpers.
+    public static func declaredAppGroups() -> Set<String> {
+        let fm = FileManager.default
+        var folders = ["/Applications", "/Applications/Utilities", "/System/Applications",
+                       "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        for name in (try? fm.contentsOfDirectory(atPath: "/Applications")) ?? [] where !name.hasSuffix(".app") {
+            folders.append("/Applications/" + name)
+        }
+        var bundles: [String] = []
+        for folder in folders {
+            for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".app") {
+                let app = folder + "/" + name
+                bundles.append(app)
+                for sub in ["Contents/PlugIns", "Contents/Library/LoginItems", "Contents/XPCServices",
+                            "Contents/Library/LaunchServices", "Contents/Extensions"] {
+                    for item in (try? fm.contentsOfDirectory(atPath: app + "/" + sub)) ?? [] where !item.hasPrefix(".") {
+                        bundles.append(app + "/" + sub + "/" + item)
+                    }
+                }
+            }
+        }
+        var groups = Set<String>()
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: bundles.count) { i in
+            let found = appGroups(ofBundleAt: bundles[i])
+            guard !found.isEmpty else { return }
+            lock.lock(); groups.formUnion(found); lock.unlock()
+        }
+        return groups
+    }
+
+    static func appGroups(ofBundleAt path: String) -> Set<String> {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
+              let code else { return [] }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dict = info as? [String: Any],
+              let entitlements = dict[kSecCodeInfoEntitlementsDict as String] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
+        return Set(groups.map { $0.lowercased() })
+    }
+
+    /// Every app extension macOS has registered, wherever its host app lives ("com.foo.Widget(1.0)").
+    static func registeredExtensionIDs() -> Set<String> {
+        Set(Shell.lines("/usr/bin/pluginkit", ["-m", "-A"]).compactMap { line in
+            let id = line.split(separator: "(").first.map(String.init)?.trimmingCharacters(in: .whitespaces)
+            return id?.isEmpty == false ? id!.lowercased() : nil
+        })
+    }
+
+    /// Plug-ins installed without an app (Final Cut effects, audio units, Quick Look and Spotlight plug-ins, …).
+    /// Their helpers have containers too, so they count as installed software.
+    static let pluginFolders = [
+        "Library/Plug-Ins/FxPlug", "Library/Audio/Plug-Ins/Components", "Library/Audio/Plug-Ins/VST3",
+        "Library/Audio/Plug-Ins/VST", "Library/Audio/Plug-Ins/HAL", "Library/QuickLook", "Library/Spotlight",
+        "Library/Internet Plug-Ins", "Library/PreferencePanes", "Library/Screen Savers", "Library/Input Methods",
+        "Library/Services", "Library/Application Support/Final Cut Pro/Plug-Ins",
+    ]
+
+    static func pluginBundleIDs() -> Set<String> {
+        let fm = FileManager.default
+        var ids = Set<String>()
+        for base in ["", NSHomeDirectory() + "/"] {
+            for folder in pluginFolders {
+                let path = (base.isEmpty ? "/" : base) + folder
+                for name in (try? fm.contentsOfDirectory(atPath: path)) ?? [] where !name.hasPrefix(".") {
+                    if let id = Bundle(path: path + "/" + name)?.bundleIdentifier { ids.insert(id.lowercased()) }
+                }
+            }
+        }
         return ids
+    }
+
+    /// Asks Spotlight whether any bundle with this ID exists anywhere (other folders, external drives).
+    /// If Spotlight cannot answer, the ID counts as found – never guess "not installed".
+    public static func spotlightFinds(_ id: String) -> Bool {
+        guard id.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil else { return true }
+        guard let out = Shell.execute("/usr/bin/mdfind", ["kMDItemCFBundleIdentifier == '\(id)'c"], timeout: 5),
+              out.succeeded else { return true }
+        return !out.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Lowercased letters and digits only: "INAV Configurator" == "inav-configurator".
@@ -714,11 +878,12 @@ public enum InstalledApps {
         return parts.count >= 3 ? parts[0] + "." + parts[1] : nil
     }
 
-    /// An entry counts as installed if macOS knows the app, it is in an application folder, or any
-    /// installed app comes from the same vendor (helpers like com.google.Keystone belong to Chrome).
+    /// An entry counts as installed if macOS or Spotlight knows the app, it is in an application or plug-in
+    /// folder, or any installed app comes from the same vendor (helpers like com.google.Keystone belong to Chrome).
     public static func matcher(installed: Set<String>? = nil,
                                launchServices: @escaping @Sendable (String) -> Bool = {
                                    NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil
+                                       || spotlightFinds($0)
                                }) -> @Sendable (String) -> Bool {
         let ids = Set((installed ?? bundleIDs()).map { $0.lowercased() })
         let vendors = Set(ids.compactMap(vendor))
