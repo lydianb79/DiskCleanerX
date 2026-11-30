@@ -101,7 +101,7 @@ The safety rules are covered by 50 unit tests, including symlink attacks, `..` t
 
 1. Download `MacCleaner-<version>.dmg` from the [latest release](../../releases/latest).
 2. Open it and drag **MacCleaner** to **Applications**.
-3. The release is not notarized by Apple yet, so the first time, **right-click MacCleaner → Open → Open**. Alternatively, run `xattr -dr com.apple.quarantine /Applications/MacCleaner.app` in Terminal.
+3. Open it. Releases from 1.5.0 on are signed with a Developer ID and notarized by Apple, so macOS opens them without warnings. (Older releases need **right-click → Open → Open** the first time.)
 4. Optional: to include the Trash, grant MacCleaner **Full Disk Access** in System Settings → Privacy & Security.
 
 ## Build from source
