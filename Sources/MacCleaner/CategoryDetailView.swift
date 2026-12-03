@@ -37,6 +37,35 @@ struct CategoryDetailView: View {
         .padding(.vertical, 20)
     }
 
+    /// Says what was actually checked, so an empty result is never mistaken for a skipped one.
+    static func emptyExplanation(_ result: CategoryResult) -> String {
+        /// "~/Library/Developer/Xcode" + ["iOS DeviceSupport", …] when all folders share a parent.
+        func grouped(_ folders: [String]) -> (parent: String?, names: String) {
+            let parents = Set(folders.map { ($0 as NSString).deletingLastPathComponent })
+            let shown = folders.count > 1 && parents.count == 1
+                ? folders.map { ($0 as NSString).lastPathComponent } : folders.map { "~/" + $0 }
+            let names = shown.count <= 2 ? shown.joined(separator: " and ")
+                : shown.dropLast().joined(separator: ", ") + " and " + shown.last!
+            return (folders.count > 1 && parents.count == 1 ? "~/" + parents.first! : nil, names)
+        }
+        var text: String
+        if !result.checkedFolders.isEmpty {
+            let g = grouped(result.checkedFolders)
+            text = g.parent.map { "Checked \(g.names) in \($0) – nothing there can be removed." }
+                ?? "Checked \(g.names) – nothing there can be removed."
+        } else if !result.missingFolders.isEmpty {
+            let g = grouped(result.missingFolders)
+            text = g.parent.map { "\($0) has no \(g.names) folders, so there is nothing to clean." }
+                ?? "\(g.names) \(result.missingFolders.count == 1 ? "doesn't" : "don't") exist on this Mac, so there is nothing to clean."
+        } else {
+            text = "This category is already clean."
+        }
+        if let blocker = result.blockedBy {
+            text += " \(blocker), so anything that appears here is left alone until you quit it."
+        }
+        return text
+    }
+
     // MARK: Table
 
     @ViewBuilder
@@ -51,7 +80,7 @@ struct CategoryDetailView: View {
                          ? "macOS did not allow MacCleaner to read this location. Grant Full Disk Access and scan again."
                          : result.notice == .dockerNotRunning
                          ? "Nothing else to clean right now. Open Docker Desktop above to include its cache."
-                         : "This category is already clean.")
+                         : Self.emptyExplanation(result))
                 } actions: {
                     if result.accessDenied {
                         Button("Open Privacy Settings") { model.openFullDiskAccessSettings() }

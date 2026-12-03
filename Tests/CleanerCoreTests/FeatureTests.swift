@@ -214,6 +214,28 @@ final class FeatureTests: XCTestCase {
         XCTAssertTrue(InstalledApps.appGroups(ofBundleAt: "/nonexistent.app").isEmpty)
     }
 
+    func testEmptyResultsSayWhatWasCheckedAndWhatBlocks() throws {
+        let category = Catalog.category(.xcodeDerivedData)
+        let missing = scanner().scan(category)
+        XCTAssertEqual(missing.missingFolders, ["Library/Developer/Xcode/DerivedData"])
+        XCTAssertTrue(missing.checkedFolders.isEmpty)
+        XCTAssertNil(missing.blockedBy)
+
+        try fm.createDirectory(at: url("Library/Developer/Xcode/DerivedData"), withIntermediateDirectories: true)
+        let empty = scanner().scan(category)
+        XCTAssertEqual(empty.checkedFolders, ["Library/Developer/Xcode/DerivedData"])
+        XCTAssertTrue(empty.items.isEmpty)
+
+        var xcodeOpen = RunningSoftware(bundleIDs: ["com.apple.dt.Xcode"])
+        xcodeOpen.namesByBundleID = ["com.apple.dt.xcode": "Xcode"]
+        let blocked = DiskScanner(home: home, running: xcodeOpen, mountedImages: [], isInstalled: { _ in true })
+            .scan(category)
+        XCTAssertEqual(blocked.blockedBy, "Xcode is open")
+        let building = DiskScanner(home: home, running: RunningSoftware(processNames: ["xcodebuild"]),
+                                   mountedImages: [], isInstalled: { _ in true }).scan(category)
+        XCTAssertEqual(building.blockedBy, "xcodebuild is running")
+    }
+
     func testSpotlightCheckNeverGuessesNotInstalled() {
         // An ID Spotlight cannot be asked about safely counts as installed.
         XCTAssertTrue(InstalledApps.spotlightFinds("com.bad' || true"))

@@ -77,6 +77,12 @@ public struct CategoryResult: Sendable {
     public var skipped: [SkippedItem] = []
     /// macOS refused to let us read a location (usually needs Full Disk Access).
     public var accessDenied = false
+    /// Folders (relative to home) that were looked into, and those that don't exist on this Mac –
+    /// so an empty result can say what was actually checked.
+    public var checkedFolders: [String] = []
+    public var missingFolders: [String] = []
+    /// Set while something that blocks this category is running ("Xcode is open").
+    public var blockedBy: String?
 
     public init(category: CategoryID) { self.category = category }
 
@@ -190,7 +196,12 @@ public struct DiskScanner: Sendable {
         for root in category.roots {
             let rootURL = home.appendingPathComponent(root.relativePath, isDirectory: true)
             var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: rootURL.path, isDirectory: &isDir), isDir.boolValue else { continue }
+            guard fm.fileExists(atPath: rootURL.path, isDirectory: &isDir), isDir.boolValue else {
+                result.missingFolders.append(root.relativePath)
+                continue
+            }
+            result.checkedFolders.append(root.relativePath)
+            if result.blockedBy == nil { result.blockedBy = InUsePolicy.rootBlocker(root, running: running) }
 
             let children: [URL]
             do {

@@ -9,6 +9,8 @@ public struct RunningSoftware: Sendable {
     public var commandLines: [String]
     /// Running apps: lowercased name → bundle ID (to tell the user which app to quit).
     public var bundleIDsByName: [String: String] = [:]
+    /// Running apps: lowercased bundle ID → name as shown to the user ("Xcode").
+    public var namesByBundleID: [String: String] = [:]
 
     public init(bundleIDs: [String] = [], appNames: [String] = [],
                 processNames: [String] = [], commandLines: [String] = []) {
@@ -30,10 +32,14 @@ public struct RunningSoftware: Sendable {
         var ids: [String] = []
         var names: [String] = []
         var byName: [String: String] = [:]
+        var byID: [String: String] = [:]
         for app in NSWorkspace.shared.runningApplications {
             if let id = app.bundleIdentifier { ids.append(id) }
             if let name = app.localizedName { names.append(name) }
-            if let name = app.localizedName, let id = app.bundleIdentifier { byName[name.lowercased()] = id }
+            if let name = app.localizedName, let id = app.bundleIdentifier {
+                byName[name.lowercased()] = id
+                byID[id.lowercased()] = name
+            }
             if let exe = app.executableURL?.lastPathComponent { names.append(exe) }
         }
         let comm = Shell.lines("/bin/ps", ["-axww", "-o", "comm="])
@@ -41,6 +47,7 @@ public struct RunningSoftware: Sendable {
         let args = Shell.lines("/bin/ps", ["-axww", "-o", "args="])
         var software = RunningSoftware(bundleIDs: ids, appNames: names, processNames: comm, commandLines: args)
         software.bundleIDsByName = byName
+        software.namesByBundleID = byID
         return software
     }
 
@@ -77,6 +84,20 @@ public enum InUsePolicy {
             if let id = running.bundleIDsByName[process.lowercased()] { apps.append(id) }
         }
         return Array(Set(apps.map { $0.lowercased() })).sorted()
+    }
+
+    /// What blocks a whole root right now, in words for the user ("Xcode is open", "xcodebuild is running").
+    public static func rootBlocker(_ root: ScanRoot, running: RunningSoftware) -> String? {
+        if let id = root.blockingBundleIDs.first(where: { running.bundleIDs.contains($0.lowercased()) }) {
+            return "\(running.namesByBundleID[id.lowercased()] ?? id) is open"
+        }
+        if let p = root.blockingProcesses.first(where: { running.processNames.contains($0.lowercased()) }) {
+            return "\(p) is running"
+        }
+        if let a = root.blockingArguments.first(where: { arg in running.commandLines.contains { $0.contains(arg) } }) {
+            return "\(a) is running"
+        }
+        return nil
     }
 
     public static func reason(entryName: String, root: ScanRoot, running: RunningSoftware) -> String? {
