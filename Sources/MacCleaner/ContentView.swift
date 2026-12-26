@@ -40,6 +40,7 @@ extension CategoryID {
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("didShowWelcome") private var didShowWelcome = false
 
     var body: some View {
@@ -92,6 +93,7 @@ struct ContentView: View {
                 .disabled(model.selection.isEmpty || model.isScanning || model.isCleaning)
             }
         }
+        .onAppear { MainWindow.openAction = openWindow }
         .sheet(isPresented: $model.showConfirm) {
             ConfirmCleanView()
         }

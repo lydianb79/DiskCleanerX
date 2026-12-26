@@ -152,7 +152,7 @@ struct MenuBarContent: View {
     }
 
     private func show() {
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
+        if MainWindow.openAction == nil { MainWindow.openAction = openWindow }
+        MainWindow.show()
     }
 }

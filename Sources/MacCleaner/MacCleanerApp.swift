@@ -24,6 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// A click on the Dock icon always brings the main window back. SwiftUI would skip this when the
+    /// menu bar item is shown, because macOS counts the item's own windows as "visible windows".
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainWindow.show()
+        return false
+    }
+
     /// With the menu bar item shown, MacCleaner keeps running after its window is closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !UserDefaults.standard.bool(forKey: SettingsKey.showMenuBar)
@@ -72,6 +79,32 @@ struct MacCleanerApp: App {
             MenuBarLabel(monitor: monitor)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Finds the main window wherever it went – closed, minimized, or left on a display that is gone – and
+/// brings it to the front.
+@MainActor
+enum MainWindow {
+    /// Captured from the main window's view; reopens the window after it was closed.
+    static var openAction: OpenWindowAction?
+
+    static var window: NSWindow? {
+        NSApp.windows.first { window in
+            !(window is NSPanel) && window.identifier?.rawValue.hasPrefix("main") == true
+        }
+    }
+
+    static func show() {
+        if let window = window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            // A window whose frame is on no current screen can never be seen again – centre it.
+            if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) { window.center() }
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            openAction?(id: "main")
+        }
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 

@@ -2,80 +2,123 @@ import SwiftUI
 import CleanerCore
 
 /// Read-only "where did my disk space go?" browser.
+///
+/// Every folder gets its own measurement, which keeps running while you look inside a subfolder. Going back up
+/// shows that folder's finished (or still running) result at once instead of starting over.
 @MainActor
 final class SpaceLensModel: ObservableObject {
-    @Published var path: [URL] = [FileManager.default.homeDirectoryForCurrentUser]
-    @Published var entries: [SpaceLens.Entry] = []
-    @Published var loading = false
-    @Published var denied = false
-    @Published var filesSeen = 0
-    /// Items still being measured; shown as rows so one slow or blocked folder never hides the rest.
-    @Published var pending: [URL] = []
-    @Published var startedAt = Date()
+    /// One folder's measurement.
+    final class Job {
+        let folder: URL
+        var entries: [SpaceLens.Entry] = []
+        /// Items still being measured; shown as rows so one slow or blocked folder never hides the rest.
+        var pending: [URL] = []
+        var loading = true
+        var denied = false
+        var done = false
+        let counter = ScanCounter()
+        let startedAt = Date()
+        var task: Task<Void, Never>?
+
+        init(folder: URL) { self.folder = folder }
+    }
+
+    @Published private(set) var path: [URL] = [FileManager.default.homeDirectoryForCurrentUser]
+    /// Bumped whenever the current folder's job changes, so the view redraws.
+    @Published private var revision = 0
     @Published var now = Date()
 
-    private var cache: [String: [SpaceLens.Entry]] = [:]
-    private var task: Task<Void, Never>?
+    private var jobs: [String: Job] = [:]
     private var ticker: Timer?
 
     var current: URL { path.last! }
+    private var job: Job? { jobs[current.path] }
+    var entries: [SpaceLens.Entry] { job?.entries ?? [] }
+    var pending: [URL] { job?.pending ?? [] }
+    var loading: Bool { job?.loading ?? true }
+    var denied: Bool { job?.denied ?? false }
+    var filesSeen: Int { job?.counter.count ?? 0 }
     var total: Int64 { entries.reduce(0) { $0 + $1.size } }
     var measuring: Bool { !pending.isEmpty }
+    var canGoUp: Bool { path.count > 1 || current.path != "/" }
 
     /// True when a folder has been waiting long enough that macOS is probably showing a permission dialog.
     func waitsForPermission(_ url: URL) -> Bool {
-        SpaceLens.asksPermission(url) && now.timeIntervalSince(startedAt) > 3
+        guard let job else { return false }
+        return SpaceLens.asksPermission(url) && now.timeIntervalSince(job.startedAt) > 3
     }
 
+    /// Shows the current folder: its existing measurement if there is one, otherwise a new one.
     func load(refresh: Bool = false) {
         let folder = current
-        if !refresh, let cached = cache[folder.path] {
-            entries = cached
-            pending = []
-            denied = false
-            return
+        if refresh, let old = jobs[folder.path] {
+            old.task?.cancel()
+            jobs[folder.path] = nil
         }
-        task?.cancel()
-        ticker?.invalidate()
-        loading = true
-        denied = false
-        entries = []
-        pending = []
-        filesSeen = 0
-        startedAt = Date()
-        let counter = ScanCounter()
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.filesSeen = counter.count
-                self?.now = Date()
-            }
+        // Folders you left sideways won't be needed soon – stop their unfinished measurements.
+        let keep = Set(path.map(\.path))
+        for (key, other) in jobs where !keep.contains(key) && !other.done {
+            other.task?.cancel()
+            jobs[key] = nil
         }
-        task = Task {
+        if jobs[folder.path] == nil { start(folder) }
+        changed()
+    }
+
+    private func start(_ folder: URL) {
+        let job = Job(folder: folder)
+        jobs[folder.path] = job
+        startTicker()
+        job.task = Task { [weak self] in
             let urls = await runBlocking { SpaceLens.list(folder) }
-            guard !Task.isCancelled, folder == current else { return }
+            guard let self, !Task.isCancelled else { return }
             guard let urls else {
-                denied = true
-                loading = false
-                ticker?.invalidate()
+                job.denied = true
+                job.loading = false
+                job.done = true
+                self.changed(job)
                 return
             }
             let skipped = await runBlocking { SpaceLens.skippedFolders() }
-            pending = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            loading = false
+            job.pending = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            job.loading = false
+            self.changed(job)
+            let counter = job.counter
             await withTaskGroup(of: SpaceLens.Entry.self) { group in
                 for url in urls {
                     group.addTask { await runBlocking { SpaceLens.measure(url, skipped: skipped, counter: counter) } }
                 }
                 for await entry in group {
-                    guard !Task.isCancelled, folder == current else { continue }
-                    entries.append(entry)
-                    entries.sort { $0.size > $1.size }
-                    pending.removeAll { $0 == entry.url }
+                    guard !Task.isCancelled else { break }
+                    job.entries.append(entry)
+                    job.entries.sort { $0.size > $1.size }
+                    job.pending.removeAll { $0 == entry.url }
+                    self.changed(job)
                 }
             }
-            ticker?.invalidate()
-            guard !Task.isCancelled, folder == current else { return }
-            cache[folder.path] = entries
+            guard !Task.isCancelled else { return }
+            job.done = true
+            self.changed(job)
+        }
+    }
+
+    /// Redraws if `job` is the folder on screen (or always, without a job).
+    private func changed(_ job: Job? = nil) {
+        if job == nil || job === self.job { revision &+= 1 }
+    }
+
+    /// Updates the file counter and permission hints while anything is measured.
+    private func startTicker() {
+        guard ticker == nil else { return }
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.now = Date()
+                if self.jobs.values.allSatisfy(\.done) {
+                    self.ticker?.invalidate()
+                    self.ticker = nil
+                }
+            }
         }
     }
 
@@ -96,6 +139,16 @@ final class SpaceLensModel: ObservableObject {
         guard index < path.count else { return }
         path = Array(path.prefix(index + 1))
         load()
+    }
+
+    /// One level up – also above the folder you started in.
+    func goUp() {
+        if path.count > 1 {
+            goTo(index: path.count - 2)
+        } else if current.path != "/" {
+            path = [current.deletingLastPathComponent()]
+            load()
+        }
     }
 
     func chooseFolder() {
@@ -140,6 +193,7 @@ struct SpaceLensView: View {
                     }
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
+                .id(lens.current)   // each folder starts at the top
             }
         }
         .navigationTitle("Space Lens")
@@ -147,7 +201,7 @@ struct SpaceLensView: View {
             if let request = appModel.spaceLensRequest {
                 appModel.spaceLensRequest = nil
                 lens.open(path: request)
-            } else if lens.entries.isEmpty && !lens.loading {
+            } else {
                 lens.load()
             }
         }
@@ -163,6 +217,10 @@ struct SpaceLensView: View {
             PageHeader(symbol: "chart.pie.fill", color: .purple, title: "Space Lens",
                        subtitle: "See what takes up space. Double-click a folder to look inside. Space Lens only reads – it never deletes anything.")
             HStack(spacing: 4) {
+                Button { lens.goUp() } label: { Image(systemName: "chevron.up") }
+                    .help("Enclosing folder")
+                    .disabled(!lens.canGoUp)
+                    .padding(.trailing, 4)
                 ForEach(Array(lens.path.enumerated()), id: \.offset) { index, url in
                     if index > 0 { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
                     Button(index == 0 ? (url.path as NSString).abbreviatingWithTildeInPath : url.lastPathComponent) {
