@@ -136,7 +136,7 @@ struct ResultView: View {
                         }
                     }
                     .disabled(emptying)
-                    .confirmationDialog("Permanently delete the \(model.lastTrashed.count) items MacCleaner just moved to the Trash?",
+                    .confirmationDialog("Permanently delete the \(model.lastTrashed.count) items DiskCleanerX just moved to the Trash?",
                                         isPresented: $confirmEmpty) {
                         Button("Delete Permanently", role: .destructive) {
                             emptying = true
@@ -236,7 +236,7 @@ struct ExclusionSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("MacCleaner never removes these files or folders, anything inside them, or any folder that contains them.")
+            Text("DiskCleanerX never removes these files or folders, anything inside them, or any folder that contains them.")
                 .font(.callout).foregroundStyle(.secondary)
             List(selection: $selected) {
                 ForEach(paths, id: \.self) { path in
@@ -303,7 +303,7 @@ struct MenuBarSettings: View {
                         }
                     }
                 }
-            Text("While the menu bar item is shown, MacCleaner keeps running after you close its window.")
+            Text("While the menu bar item is shown, DiskCleanerX keeps running after you close its window.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)

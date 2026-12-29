@@ -11,14 +11,14 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		AC0000000000000000000002 /* MacCleaner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacCleaner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC0000000000000000000002 /* DiskCleanerX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiskCleanerX.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		AC0000000000000000000003 /* Sources/MacCleaner */ = {
+		AC0000000000000000000003 /* Sources/DiskCleanerX */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			name = "App Sources";
-			path = Sources/MacCleaner;
+			path = Sources/DiskCleanerX;
 			sourceTree = "<group>";
 		};
 		AC0000000000000000000004 /* App */ = {
@@ -43,7 +43,7 @@
 		AC0000000000000000000006 = {
 			isa = PBXGroup;
 			children = (
-				AC0000000000000000000003 /* Sources/MacCleaner */,
+				AC0000000000000000000003 /* Sources/DiskCleanerX */,
 				AC0000000000000000000004 /* App */,
 				AC0000000000000000000007 /* Products */,
 			);
@@ -52,7 +52,7 @@
 		AC0000000000000000000007 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AC0000000000000000000002 /* MacCleaner.app */,
+				AC0000000000000000000002 /* DiskCleanerX.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -60,9 +60,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AC0000000000000000000008 /* MacCleanerApp */ = {
+		AC0000000000000000000008 /* DiskCleanerX */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AC000000000000000000000C /* Build configuration list for PBXNativeTarget "MacCleanerApp" */;
+			buildConfigurationList = AC000000000000000000000C /* Build configuration list for PBXNativeTarget "DiskCleanerX" */;
 			buildPhases = (
 				AC0000000000000000000009 /* Sources */,
 				AC0000000000000000000005 /* Frameworks */,
@@ -73,15 +73,15 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				AC0000000000000000000003 /* Sources/MacCleaner */,
+				AC0000000000000000000003 /* Sources/DiskCleanerX */,
 				AC0000000000000000000004 /* App */,
 			);
-			name = MacCleanerApp;
+			name = DiskCleanerX;
 			packageProductDependencies = (
 				AC0000000000000000000020 /* CleanerCore */,
 			);
-			productName = MacCleanerApp;
-			productReference = AC0000000000000000000002 /* MacCleaner.app */;
+			productName = DiskCleanerX;
+			productReference = AC0000000000000000000002 /* DiskCleanerX.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -99,7 +99,7 @@
 					};
 				};
 			};
-			buildConfigurationList = AC000000000000000000000D /* Build configuration list for PBXProject "MacCleaner" */;
+			buildConfigurationList = AC000000000000000000000D /* Build configuration list for PBXProject "DiskCleanerX" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -116,7 +116,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AC0000000000000000000008 /* MacCleanerApp */,
+				AC0000000000000000000008 /* DiskCleanerX */,
 			);
 		};
 /* End PBXProject section */
@@ -187,16 +187,16 @@
 				CURRENT_PROJECT_VERSION = 11;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MacCleaner;
+				INFOPLIST_KEY_CFBundleDisplayName = DiskCleanerX;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "MacCleaner – safe disk cleanup";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "DiskCleanerX – safe disk cleanup";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.5.1;
-				PRODUCT_BUNDLE_IDENTIFIER = local.maccleaner.app;
-				PRODUCT_NAME = MacCleaner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.diskcleanerx.app;
+				PRODUCT_NAME = DiskCleanerX;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -212,16 +212,16 @@
 				CURRENT_PROJECT_VERSION = 11;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MacCleaner;
+				INFOPLIST_KEY_CFBundleDisplayName = DiskCleanerX;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "MacCleaner – safe disk cleanup";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "DiskCleanerX – safe disk cleanup";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.5.1;
-				PRODUCT_BUNDLE_IDENTIFIER = local.maccleaner.app;
-				PRODUCT_NAME = MacCleaner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.diskcleanerx.app;
+				PRODUCT_NAME = DiskCleanerX;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -230,7 +230,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		AC000000000000000000000C /* Build configuration list for PBXNativeTarget "MacCleanerApp" */ = {
+		AC000000000000000000000C /* Build configuration list for PBXNativeTarget "DiskCleanerX" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AC0000000000000000000010 /* Debug */,
@@ -239,7 +239,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AC000000000000000000000D /* Build configuration list for PBXProject "MacCleaner" */ = {
+		AC000000000000000000000D /* Build configuration list for PBXProject "DiskCleanerX" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AC000000000000000000000E /* Debug */,

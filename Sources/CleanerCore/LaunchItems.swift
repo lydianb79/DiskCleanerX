@@ -10,7 +10,7 @@ import Foundation
 ///   which only ever exists to serve an app.
 /// Anything else – for example a Homebrew service whose program is still there – is left alone.
 public enum LaunchItems {
-    /// Per-user login items: inside the home folder, so MacCleaner can move them to the Trash.
+    /// Per-user login items: inside the home folder, so DiskCleanerX can move them to the Trash.
     public static let userRoot = "Library/LaunchAgents"
     /// System-wide items: they need an administrator, so they are only reported.
     public static let systemFolders = ["/Library/LaunchAgents", "/Library/LaunchDaemons"]

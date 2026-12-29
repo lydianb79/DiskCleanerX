@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where MacCleaner can help with an entry of the System Data breakdown.
+/// Where DiskCleanerX can help with an entry of the System Data breakdown.
 public enum SystemDataLink: Sendable, Hashable {
     case category(CategoryID)
     case spaceLens(String)
@@ -131,7 +131,7 @@ public enum SystemDataReport {
                 let url = lib.appendingPathComponent(path)
                 if !fda {
                     return SystemDataEntry(id: id, title: title, size: nil, explanation: explanation,
-                                           advice: "macOS only lets MacCleaner measure this with Full Disk Access.",
+                                           advice: "macOS only lets DiskCleanerX measure this with Full Disk Access.",
                                            link: .fullDiskAccess, symbol: symbol)
                 }
                 guard let bytes = size(url), bytes > 0 else { return nil }

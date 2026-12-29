@@ -2,18 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacCleaner",
+    name: "DiskCleanerX",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "MacCleaner", targets: ["MacCleaner"]),
-        // Used by MacCleaner.xcodeproj.
+        .executable(name: "DiskCleanerX", targets: ["DiskCleanerX"]),
+        // Used by DiskCleanerX.xcodeproj.
         .library(name: "CleanerCore", targets: ["CleanerCore"]),
     ],
     targets: [
         // All file-system logic lives here so it can be unit tested in isolation.
         .target(name: "CleanerCore"),
         // SwiftUI user interface.
-        .executableTarget(name: "MacCleaner", dependencies: ["CleanerCore"]),
+        .executableTarget(name: "DiskCleanerX", dependencies: ["CleanerCore"]),
         .testTarget(name: "CleanerCoreTests", dependencies: ["CleanerCore"]),
     ]
 )

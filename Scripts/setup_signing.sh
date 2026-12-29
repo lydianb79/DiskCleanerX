@@ -1,13 +1,13 @@
 #!/bin/zsh
-# One-time setup: creates a self-signed "MacCleaner Local Signing" code-signing certificate in your
+# One-time setup: creates a self-signed "DiskCleanerX Local Signing" code-signing certificate in your
 # login keychain. build.sh then signs every build with the same identity, so macOS remembers the
 # permissions you grant (Downloads, Full Disk Access) instead of asking again after each rebuild.
 #
 # macOS will ask for your login password once, to trust the certificate for code signing.
-# To remove it later: Keychain Access → login → My Certificates → delete "MacCleaner Local Signing".
+# To remove it later: Keychain Access → login → My Certificates → delete "DiskCleanerX Local Signing".
 set -euo pipefail
 
-NAME="MacCleaner Local Signing"
+NAME="DiskCleanerX Local Signing"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "$NAME"; then

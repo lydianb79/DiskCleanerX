@@ -41,12 +41,12 @@ public struct HistorySession: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-/// Append-only JSON-lines history in ~/Library/Logs/MacCleaner/history.jsonl.
+/// Append-only JSON-lines history in ~/Library/Logs/DiskCleanerX/history.jsonl.
 public struct HistoryStore: Sendable {
     public let url: URL
 
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
-        url = home.appendingPathComponent("Library/Logs/MacCleaner/history.jsonl")
+        url = home.appendingPathComponent("Library/Logs/DiskCleanerX/history.jsonl")
     }
 
     public func append(_ session: HistorySession) {
@@ -96,5 +96,21 @@ public struct HistoryStore: Sendable {
         guard let trashPath = entry.trashPath else { return false }
         var st = stat()
         return lstat(trashPath, &st) == 0
+    }
+}
+
+/// Data from before the app was renamed from MacCleaner to DiskCleanerX.
+public enum LegacyData {
+    /// Moves ~/Library/Logs/MacCleaner (History and the cleanup log) to ~/Library/Logs/DiskCleanerX, once.
+    /// Does nothing if there is nothing to move or the new folder already exists.
+    @discardableResult
+    public static func migrateLogs(home: URL) -> Bool {
+        let fm = FileManager.default
+        let logs = home.appendingPathComponent("Library/Logs")
+        let old = logs.appendingPathComponent("MacCleaner"), new = logs.appendingPathComponent("DiskCleanerX")
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: old.path, isDirectory: &isDir), isDir.boolValue,
+              !fm.fileExists(atPath: new.path) else { return false }
+        return (try? fm.moveItem(at: old, to: new)) != nil
     }
 }

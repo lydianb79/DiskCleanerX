@@ -1,4 +1,4 @@
-// Renders the MacCleaner app icon as vector graphics at every size macOS needs.
+// Renders the DiskCleanerX app icon as vector graphics at every size macOS needs.
 // Usage: swift Scripts/make_icon.swift <output.iconset> [preview-1024.png]
 //
 // Design: a brushed-metal disk platter on a deep, softly lit tile. A glowing "clean" swoosh

@@ -21,6 +21,28 @@ enum SettingsKey {
     static let lowSpaceGB = "lowSpaceGB"
 }
 
+/// DiskCleanerX used to be called MacCleaner (app ID local.maccleaner.app). On the first launch it takes over
+/// MacCleaner's settings – most importantly the exclusions – and its History and log.
+enum LegacySettings {
+    static let oldBundleID = "local.maccleaner.app"
+    static let doneKey = "migratedFromMacCleaner"
+    static let keys = [SettingsKey.removalMode, SettingsKey.oldDownloadsDays, SettingsKey.recentHours,
+                       SettingsKey.largeFileMB, SettingsKey.exclusions, SettingsKey.showMenuBar,
+                       SettingsKey.notifyLowSpace, SettingsKey.lowSpaceGB, "didShowWelcome", "hideFullDiskAccessBanner"]
+
+    static func migrate() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: doneKey) else { return }
+        if let old = UserDefaults(suiteName: oldBundleID) {
+            for key in keys where defaults.object(forKey: key) == nil {
+                if let value = old.persistentDomain(forName: oldBundleID)?[key] { defaults.set(value, forKey: key) }
+            }
+        }
+        LegacyData.migrateLogs(home: FileManager.default.homeDirectoryForCurrentUser)
+        defaults.set(true, forKey: doneKey)
+    }
+}
+
 enum SelectionState { case none, some, all }
 
 enum CategoryScanState: Equatable {
@@ -79,7 +101,7 @@ final class AppModel: ObservableObject {
             SettingsKey.lowSpaceGB: 20,
         ])
         // Full Disk Access doesn't change during a scan – check it at launch and whenever the user comes
-        // back to MacCleaner (e.g. after changing it in System Settings).
+        // back to DiskCleanerX (e.g. after changing it in System Settings).
         hasFullDiskAccess = SpaceLens.hasFullDiskAccess()
         activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -87,7 +109,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Whether MacCleaner may read folders macOS reserves for Full Disk Access (Trash, Mail, Messages …).
+    /// Whether DiskCleanerX may read folders macOS reserves for Full Disk Access (Trash, Mail, Messages …).
     @Published var hasFullDiskAccess = false
     private var activationObserver: NSObjectProtocol?
 
@@ -287,9 +309,9 @@ final class AppModel: ObservableObject {
     @Published var quitting: Set<CategoryID> = []
     @Published var quitMessages: [CategoryID: String] = [:]
 
-    /// Apps that must never be quit from MacCleaner.
+    /// Apps that must never be quit from DiskCleanerX.
     static let neverQuit: Set<String> = ["com.apple.finder", "com.apple.dock", "com.apple.loginwindow",
-                                         "com.apple.systemuiserver", "local.maccleaner.app"]
+                                         "com.apple.systemuiserver", "com.diskcleanerx.app"]
 
     func inUseItems(_ id: CategoryID) -> [SkippedItem] { results[id]?.skipped.filter(\.inUse) ?? [] }
     func inUseBytes(_ id: CategoryID) -> Int64 { inUseItems(id).reduce(0) { $0 + ($1.size ?? 0) } }

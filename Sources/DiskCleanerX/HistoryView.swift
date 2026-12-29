@@ -1,7 +1,7 @@
 import SwiftUI
 import CleanerCore
 
-/// What can still be undone: items MacCleaner moved to the Trash that are still there.
+/// What can still be undone: items DiskCleanerX moved to the Trash that are still there.
 /// Once the Trash is emptied they are gone for good, so they are no longer listed
 /// (the complete record stays in the log file).
 struct HistoryView: View {
@@ -20,11 +20,11 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 PageHeader(symbol: "arrow.uturn.backward", color: .blue, title: "History",
-                           subtitle: "Items MacCleaner moved to the Trash can be put back where they were – until the Trash is emptied.") {
+                           subtitle: "Items DiskCleanerX moved to the Trash can be put back where they were – until the Trash is emptied.") {
                     Button("Show Log File") {
                         NSWorkspace.shared.activateFileViewerSelecting([HistoryStore().url])
                     }
-                    .help("The complete record of everything MacCleaner has done")
+                    .help("The complete record of everything DiskCleanerX has done")
                 }
                 if let message {
                     Text(message).font(.callout).foregroundStyle(.secondary)
@@ -39,7 +39,7 @@ struct HistoryView: View {
                 ContentUnavailableView {
                     Label("Nothing to put back", systemImage: "checkmark.circle")
                 } description: {
-                    Text("Items MacCleaner moves to the Trash appear here until the Trash is emptied. After that they are gone for good – the log file still records what was removed.")
+                    Text("Items DiskCleanerX moves to the Trash appear here until the Trash is emptied. After that they are gone for good – the log file still records what was removed.")
                 }
             } else {
                 List {

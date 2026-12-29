@@ -6,10 +6,10 @@ final class SafetyTests: XCTestCase {
     let fm = FileManager.default
 
     override func setUpWithError() throws {
-        home = fm.temporaryDirectory.appendingPathComponent("MacCleanerTests-\(UUID().uuidString)")
+        home = fm.temporaryDirectory.appendingPathComponent("DiskCleanerXTests-\(UUID().uuidString)")
         for dir in ["Library/Caches/com.example.app/sub", "Library/Caches/com.apple.bird",
                     "Library/Caches/com.apple.Safari", "Library/Caches/com.apple.somedaemon",
-                    "Library/Caches/CloudKit", "Library/Logs/MacCleaner", "Documents", "Downloads", ".Trash"] {
+                    "Library/Caches/CloudKit", "Library/Logs/DiskCleanerX", "Documents", "Downloads", ".Trash"] {
             try fm.createDirectory(at: home.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         try write("Library/Caches/com.example.app/sub/blob.bin", size: 50_000)
@@ -60,7 +60,7 @@ final class SafetyTests: XCTestCase {
         XCTAssertFalse(guardian.validate(url("Library/Caches/com.apple.bird")).isAllowed)
         XCTAssertFalse(guardian.validate(url("Library/Caches/CloudKit")).isAllowed)
         XCTAssertFalse(guardian.validate(url("Library/Caches/com.apple.somedaemon")).isAllowed)
-        XCTAssertFalse(guardian.validate(url("Library/Logs/MacCleaner")).isAllowed)
+        XCTAssertFalse(guardian.validate(url("Library/Logs/DiskCleanerX")).isAllowed)
     }
 
     func testDotDotTraversalIsDenied() {
@@ -154,7 +154,7 @@ final class SafetyTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: url("Library/Caches/com.apple.bird").path))
         XCTAssertTrue(outcome.failures.contains { $0.path.hasSuffix("Documents/important.txt") })
         XCTAssertGreaterThan(outcome.deletedBytes, 0)
-        XCTAssertTrue(fm.fileExists(atPath: url("Library/Logs/MacCleaner/cleanup.log").path))
+        XCTAssertTrue(fm.fileExists(atPath: url("Library/Logs/DiskCleanerX/cleanup.log").path))
     }
 
     func testCleanerRechecksRunningAppsBeforeRemoving() {
@@ -166,5 +166,20 @@ final class SafetyTests: XCTestCase {
                                                 running: RunningSoftware(bundleIDs: ["com.example.app"]))
         XCTAssertTrue(fm.fileExists(atPath: url("Library/Caches/com.example.app").path))
         XCTAssertEqual(outcome.failures.count, 1)
+    }
+
+    func testHistoryFromBeforeTheRenameIsCarriedOverOnce() throws {
+        let old = home.appendingPathComponent("Library/Logs/MacCleaner")
+        try? fm.removeItem(at: home.appendingPathComponent("Library/Logs/DiskCleanerX"))
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: old.appendingPathComponent("history.jsonl"))
+        XCTAssertTrue(LegacyData.migrateLogs(home: home))
+        XCTAssertTrue(fm.fileExists(atPath: home.appendingPathComponent("Library/Logs/DiskCleanerX/history.jsonl").path))
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        // Never overwrites: a second old folder is left alone once the new one exists.
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        XCTAssertFalse(LegacyData.migrateLogs(home: home))
+        XCTAssertTrue(fm.fileExists(atPath: old.path))
+        XCTAssertFalse(SafetyGuard(home: home).validate(old).isAllowed, "the old History folder is protected too")
     }
 }

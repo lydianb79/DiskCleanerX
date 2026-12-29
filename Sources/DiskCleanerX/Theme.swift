@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// MacCleaner's design system: brand colours from the app icon, spacing, and shared building blocks.
+/// DiskCleanerX's design system: brand colours from the app icon, spacing, and shared building blocks.
 enum Brand {
     static let cyan = Color(red: 0.16, green: 0.80, blue: 0.94)
     static let indigo = Color(red: 0.33, green: 0.38, blue: 0.95)
@@ -154,7 +154,7 @@ enum NoticeKind {
     }
 }
 
-/// One consistent banner style for everything MacCleaner needs to tell the user.
+/// One consistent banner style for everything DiskCleanerX needs to tell the user.
 struct NoticeCard<Actions: View>: View {
     let kind: NoticeKind
     let symbol: String

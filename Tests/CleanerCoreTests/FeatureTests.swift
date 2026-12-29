@@ -6,7 +6,7 @@ final class FeatureTests: XCTestCase {
     let fm = FileManager.default
 
     override func setUpWithError() throws {
-        home = fm.temporaryDirectory.appendingPathComponent("MacCleanerFeatureTests-\(UUID().uuidString)")
+        home = fm.temporaryDirectory.appendingPathComponent("DiskCleanerXFeatureTests-\(UUID().uuidString)")
         for dir in ["Library/Caches/com.example.keep/inner", "Library/Caches/com.example.other",
                     "Library/Saved Application State/com.gone.app.savedState",
                     "Library/Saved Application State/com.installed.app.savedState",
@@ -358,7 +358,7 @@ final class FeatureTests: XCTestCase {
     func testDockerCleanupsNeverTouchVolumesOrContainers() {
         let output = ToolCleanups.parseDockerDF("")
         XCTAssertTrue(output.isEmpty)
-        // The only Docker commands MacCleaner can run:
+        // The only Docker commands DiskCleanerX can run:
         for args in [["builder", "prune", "--all", "--force"], ["image", "prune", "--all", "--force"]] {
             XCTAssertFalse(args.contains("volume") || args.contains("--volumes") || args.contains("system")
                            || args.contains("container"))

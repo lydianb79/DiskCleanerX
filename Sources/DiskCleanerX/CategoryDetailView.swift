@@ -77,7 +77,7 @@ struct CategoryDetailView: View {
                           systemImage: result.accessDenied ? "lock" : "checkmark.circle")
                 } description: {
                     Text(result.accessDenied
-                         ? "macOS did not allow MacCleaner to read this location. Grant Full Disk Access and scan again."
+                         ? "macOS did not allow DiskCleanerX to read this location. Grant Full Disk Access and scan again."
                          : result.notice == .dockerNotRunning
                          ? "Nothing else to clean right now. Open Docker Desktop above to include its cache."
                          : Self.emptyExplanation(result))
@@ -99,7 +99,7 @@ struct CategoryDetailView: View {
             ContentUnavailableView {
                 Label("Waiting for your permission", systemImage: "hand.raised.fill")
             } description: {
-                Text("macOS is asking whether MacCleaner may read this folder. Look for the dialog and click “Allow”.")
+                Text("macOS is asking whether DiskCleanerX may read this folder. Look for the dialog and click “Allow”.")
             }
         } else if model.isScanning(category.id) {
             ProgressView("Scanning…").frame(maxHeight: .infinity)
@@ -199,7 +199,7 @@ struct CategoryDetailView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Label("Left behind in /Library – needs an administrator", systemImage: "person.badge.key")
                                 .font(.callout.weight(.semibold))
-                            Text("MacCleaner never changes files outside your home folder. Move these to the Trash in Finder (you will be asked for your password), then restart your Mac.")
+                            Text("DiskCleanerX never changes files outside your home folder. Move these to the Trash in Finder (you will be asked for your password), then restart your Mac.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -307,7 +307,7 @@ struct ItemRow: View {
     }
 }
 
-/// Something MacCleaner could clean once the app using it is closed.
+/// Something DiskCleanerX could clean once the app using it is closed.
 struct InUseRow: View {
     @EnvironmentObject var model: AppModel
     let item: SkippedItem

@@ -29,7 +29,7 @@ public enum Uninstaller {
         "helper", "update", "updater", "electron", "java", "python", "node", "unity", "steam", "default",
     ]
 
-    /// Apps in /Applications (and one vendor folder below) and ~/Applications, excluding Apple apps and MacCleaner.
+    /// Apps in /Applications (and one vendor folder below) and ~/Applications, excluding Apple apps and DiskCleanerX.
     public static func installedApps(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [InstalledApp] {
         let fm = FileManager.default
         var folders = ["/Applications", home.path + "/Applications"]
@@ -46,7 +46,7 @@ public enum Uninstaller {
             for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".app") {
                 let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
                 guard let app = describe(url), !app.bundleID.lowercased().hasPrefix("com.apple."),
-                      app.bundleID != Bundle.main.bundleIdentifier, app.bundleID != "local.maccleaner.app" else { continue }
+                      app.bundleID != Bundle.main.bundleIdentifier, app.bundleID != "com.diskcleanerx.app" else { continue }
                 apps.append(app)
             }
         }

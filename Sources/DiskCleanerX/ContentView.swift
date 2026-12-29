@@ -236,7 +236,7 @@ struct PermissionWaitBanner: View {
         if !model.permissionWaitCategories.isEmpty {
             let names = model.permissionWaitCategories.map { Catalog.category($0).title }.joined(separator: ", ")
             NoticeCard(kind: .warning, symbol: "hand.raised.fill", title: "Waiting for your permission",
-                       message: "macOS is asking whether MacCleaner may read one of your folders (\(names)). Look for the dialog and click “Allow” – the other categories keep scanning meanwhile.") {
+                       message: "macOS is asking whether DiskCleanerX may read one of your folders (\(names)). Look for the dialog and click “Allow” – the other categories keep scanning meanwhile.") {
                 EmptyView()
             }
         }
@@ -277,7 +277,7 @@ struct DockerNoticeBanner: View {
             NoticeCard(kind: .info, symbol: "shippingbox.fill",
                        title: model.dockerStarting ? "Starting Docker Desktop…" : "Docker Desktop is not running",
                        message: model.dockerStartMessage ?? (model.dockerStarting
-                           ? "MacCleaner checks Docker's build cache and unused images as soon as its engine is ready."
+                           ? "DiskCleanerX checks Docker's build cache and unused images as soon as its engine is ready."
                            : "Docker's build cache and unused images can only be measured and cleared while Docker is running.")) {
                 if model.dockerStarting {
                     ProgressView().controlSize(.small)

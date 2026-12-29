@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shown once on first launch: what MacCleaner does, why it is safe, and the optional Full Disk Access step.
+/// Shown once on first launch: what DiskCleanerX does, why it is safe, and the optional Full Disk Access step.
 struct WelcomeView: View {
     @EnvironmentObject var model: AppModel
     let done: () -> Void
@@ -21,7 +21,7 @@ struct WelcomeView: View {
                     .resizable()
                     .frame(width: 96, height: 96)
                     .shadow(color: Brand.indigo.opacity(0.35), radius: 12, y: 4)
-                Text("Welcome to MacCleaner").font(.heroTitle)
+                Text("Welcome to DiskCleanerX").font(.heroTitle)
                 Text("Free up disk space without worrying about what gets deleted.")
                     .foregroundStyle(.secondary)
             }
@@ -40,7 +40,7 @@ struct WelcomeView: View {
                 }
             }
             NoticeCard(kind: .info, symbol: "lock.fill", title: "Optional: Full Disk Access",
-                       message: "Lets MacCleaner include your Trash and measure Mail, Messages and iPhone backups. You can do this later.") {
+                       message: "Lets DiskCleanerX include your Trash and measure Mail, Messages and iPhone backups. You can do this later.") {
                 Button("Open Settings") { model.openFullDiskAccessSettings() }
             }
             Button("Get Started", action: done)

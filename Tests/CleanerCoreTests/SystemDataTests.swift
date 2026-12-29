@@ -6,7 +6,7 @@ final class SystemDataTests: XCTestCase {
     let fm = FileManager.default
 
     override func setUpWithError() throws {
-        home = fm.temporaryDirectory.appendingPathComponent("MacCleanerSystemDataTests-\(UUID().uuidString)")
+        home = fm.temporaryDirectory.appendingPathComponent("DiskCleanerXSystemDataTests-\(UUID().uuidString)")
         for dir in [
             "Library/Caches/com.example.app",
             "Library/Application Support/ChatApp/Cache", "Library/Application Support/ChatApp/Code Cache",

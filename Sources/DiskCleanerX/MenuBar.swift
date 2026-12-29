@@ -34,7 +34,7 @@ final class DiskMonitor: ObservableObject {
         defaults.set(Date().timeIntervalSince1970, forKey: "lastLowSpaceNotification")
         let content = UNMutableNotificationContent()
         content.title = "Your disk is almost full"
-        content.body = "Only \(disk.available.formattedBytes) available. Open MacCleaner to free up space safely."
+        content.body = "Only \(disk.available.formattedBytes) available. Open DiskCleanerX to free up space safely."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "low-space", content: content, trigger: nil))
     }
 }
@@ -99,7 +99,7 @@ struct MenuBarContent: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 28, height: 28)
-                Text("MacCleaner").font(.headline)
+                Text("DiskCleanerX").font(.headline)
                 Spacer()
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -122,7 +122,7 @@ struct MenuBarContent: View {
             Button {
                 show()
             } label: {
-                Label("Open MacCleaner", systemImage: "macwindow")
+                Label("Open DiskCleanerX", systemImage: "macwindow")
             }
             Button {
                 show()

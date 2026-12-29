@@ -52,7 +52,8 @@ public struct SafetyGuard: Sendable {
         "knowledge",
         "mobile documents",               // iCloud Drive
         "cloudstorage",                   // Dropbox, OneDrive, Google Drive file providers
-        "maccleaner",                     // our own logs and history
+        "diskcleanerx",                   // our own logs and history
+        "maccleaner",                     // … from before the app was renamed
     ]
 
     /// Apple folders below ~/Library that are known to be safe to remove.
@@ -181,7 +182,7 @@ public struct SafetyGuard: Sendable {
 
     /// Strict check for moving an app bundle to the Trash (uninstaller only):
     /// it must be a real `.app` directly in /Applications or ~/Applications (or one vendor folder below),
-    /// must not be an Apple app or MacCleaner itself, and must not be excluded.
+    /// must not be an Apple app or DiskCleanerX itself, and must not be excluded.
     public func validateAppBundle(_ url: URL) -> SafetyVerdict {
         guard url.isFileURL, url.pathExtension.lowercased() == "app" else { return .denied("Not an app") }
         guard let parent = Self.canonical(url.deletingLastPathComponent().path) else {
@@ -199,8 +200,8 @@ public struct SafetyGuard: Sendable {
         guard (attrs[.type] as? FileAttributeType) == .typeDirectory else { return .denied("Not an app bundle") }
         guard let bundleID = Bundle(path: candidate)?.bundleIdentifier else { return .denied("App has no identifier") }
         if bundleID.lowercased().hasPrefix("com.apple.") { return .denied("Apple apps cannot be removed") }
-        if bundleID == Bundle.main.bundleIdentifier || bundleID == "local.maccleaner.app" {
-            return .denied("MacCleaner cannot remove itself")
+        if bundleID == Bundle.main.bundleIdentifier || bundleID == "com.diskcleanerx.app" {
+            return .denied("DiskCleanerX cannot remove itself")
         }
         let lower = candidate.lowercased()
         if let excluded = exclusions.first(where: { lower == $0.lowercased() || Self.isStrictlyInside(candidate, $0) }) {

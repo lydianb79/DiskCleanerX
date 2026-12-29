@@ -8,7 +8,8 @@ enum Entry {
             DryRun.run()
             exit(0)
         }
-        MacCleanerApp.main()
+        LegacySettings.migrate()
+        DiskCleanerXApp.main()
     }
 }
 
@@ -31,20 +32,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// With the menu bar item shown, MacCleaner keeps running after its window is closed.
+    /// With the menu bar item shown, DiskCleanerX keeps running after its window is closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !UserDefaults.standard.bool(forKey: SettingsKey.showMenuBar)
     }
 }
 
-struct MacCleanerApp: App {
+struct DiskCleanerXApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     @StateObject private var monitor = DiskMonitor()
     @AppStorage(SettingsKey.showMenuBar) private var showMenuBar = true
 
     var body: some Scene {
-        Window("MacCleaner", id: "main") {
+        Window("DiskCleanerX", id: "main") {
             ContentView()
                 .environmentObject(model)
         }
@@ -52,7 +53,7 @@ struct MacCleanerApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
-                Button("About MacCleaner") { AboutPanel.show() }
+                Button("About DiskCleanerX") { AboutPanel.show() }
             }
             CommandMenu("Cleanup") {
                 Button("Scan") { model.scan() }
@@ -108,13 +109,13 @@ enum MainWindow {
     }
 }
 
-/// `MacCleaner --dry-run` prints what a scan would find. It never removes anything.
+/// `DiskCleanerX --dry-run` prints what a scan would find. It never removes anything.
 enum DryRun {
     static func run() {
         let exclusions = UserDefaults.standard.stringArray(forKey: SettingsKey.exclusions) ?? []
         let scanner = DiskScanner(running: RunningSoftware.current(), options: ScanOptions(exclusions: exclusions))
         var total: Int64 = 0
-        print("MacCleaner dry run – nothing will be removed\n")
+        print("DiskCleanerX dry run – nothing will be removed\n")
         for category in Catalog.all {
             let result = scanner.scan(category)
             let preselected = result.items.filter(\.preselect).reduce(Int64(0)) { $0 + $1.size }
@@ -142,9 +143,9 @@ enum AboutPanel {
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
                          .paragraphStyle: paragraph])
         credits.append(NSAttributedString(
-            string: "github.com/lydianb79/MacCleaner",
+            string: "github.com/lydianb79/DiskCleanerX",
             attributes: [.font: NSFont.systemFont(ofSize: 11),
-                         .link: URL(string: "https://github.com/lydianb79/MacCleaner")!,
+                         .link: URL(string: "https://github.com/lydianb79/DiskCleanerX")!,
                          .paragraphStyle: paragraph]))
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         NSApp.activate(ignoringOtherApps: true)

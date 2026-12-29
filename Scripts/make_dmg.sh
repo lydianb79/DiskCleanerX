@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Packages build/MacCleaner.app into a drag-to-install disk image and, when possible, notarizes it.
+# Packages build/DiskCleanerX.app into a drag-to-install disk image and, when possible, notarizes it.
 #
 # Notarization (so other Macs open it without Gatekeeper warnings) needs:
 #   • a "Developer ID Application" certificate in your keychain (Apple Developer Program), and
@@ -9,10 +9,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP=build/MacCleaner.app
+APP=build/DiskCleanerX.app
 [[ -d "$APP" ]] || ./build.sh
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
-DMG="build/MacCleaner-$VERSION.dmg"
+DMG="build/DiskCleanerX-$VERSION.dmg"
 
 echo "▸ Creating $DMG"
 STAGE=$(mktemp -d)
@@ -20,7 +20,7 @@ trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "MacCleaner" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+hdiutil create -volname "DiskCleanerX" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
 
 DEVID=$(security find-identity -v -p codesigning 2>/dev/null | grep '"Developer ID Application' | head -1 | awk '{print $2}' || true)
 if [[ -z "$DEVID" ]]; then

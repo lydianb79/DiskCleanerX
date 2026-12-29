@@ -6,7 +6,7 @@ final class UninstallerTests: XCTestCase {
     let fm = FileManager.default
 
     override func setUpWithError() throws {
-        home = fm.temporaryDirectory.appendingPathComponent("MacCleanerUninstallTests-\(UUID().uuidString)")
+        home = fm.temporaryDirectory.appendingPathComponent("DiskCleanerXUninstallTests-\(UUID().uuidString)")
         for dir in Uninstaller.libraryFolders + [
             ".lmstudio/models", ".ssh", "Applications/Fake Tool.app/Contents", "Applications/Apple Thing.app/Contents",
             "Documents/Elsewhere.app/Contents",

@@ -70,7 +70,7 @@ struct OverviewView: View {
     private var eyebrow: String {
         if model.isScanning { return "Scanning – nothing is changed" }
         if model.hasScanned { return "Scan complete" }
-        return "MacCleaner"
+        return "DiskCleanerX"
     }
 
     private var title: String {
@@ -88,7 +88,7 @@ struct OverviewView: View {
         if model.hasScanned {
             return "\(model.foundBytes.formattedBytes) found in total. Review any category on the left – your own files are never selected automatically."
         }
-        return "MacCleaner only removes data your Mac can rebuild, and you review everything first. Scanning only reads your disk."
+        return "DiskCleanerX only removes data your Mac can rebuild, and you review everything first. Scanning only reads your disk."
     }
 
     @ViewBuilder
@@ -245,7 +245,7 @@ struct FullDiskAccessBanner: View {
 
     var body: some View {
         NoticeCard(kind: .info, symbol: "lock.fill", title: "Optional: Full Disk Access",
-                   message: "MacCleaner works without it. With it, the Trash is included and Mail, Messages and iPhone backups can be measured. After turning it on, quit and reopen MacCleaner.") {
+                   message: "DiskCleanerX works without it. With it, the Trash is included and Mail, Messages and iPhone backups can be measured. After turning it on, quit and reopen DiskCleanerX.") {
             HStack(spacing: 8) {
                 Button("Not Now") { hide = true }
                 Button("Open Settings") { model.openFullDiskAccessSettings() }

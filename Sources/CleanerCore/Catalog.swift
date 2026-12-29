@@ -1,6 +1,6 @@
 import Foundation
 
-/// Every kind of item MacCleaner knows how to clean.
+/// Every kind of item DiskCleanerX knows how to clean.
 /// Nothing outside the roots listed in `Catalog` can ever be removed (enforced by `SafetyGuard`).
 public enum CategoryID: String, CaseIterable, Sendable, Identifiable, Codable, Hashable {
     case userCaches
@@ -228,7 +228,7 @@ public enum Catalog {
             id: .toolCleanups, kind: .tools,
             title: "Developer Tool Cleanups",
             summary: "Lets Homebrew, Docker, Xcode and Go clean up after themselves using their own official cleanup commands.",
-            safetyNote: "MacCleaner never deletes these files itself – it runs the tool's own command (for example “brew cleanup”). Docker only removes build cache and images no container uses – never containers or volumes (your databases).",
+            safetyNote: "DiskCleanerX never deletes these files itself – it runs the tool's own command (for example “brew cleanup”). Docker only removes build cache and images no container uses – never containers or volumes (your databases).",
             symbol: "wrench.and.screwdriver",
             roots: [],
             preselect: true),
@@ -324,7 +324,7 @@ public enum Catalog {
         every.first { $0.id == id }!
     }
 
-    /// All directories MacCleaner is allowed to remove children from.
+    /// All directories DiskCleanerX is allowed to remove children from.
     /// Sandbox containers: one folder per sandboxed app or extension, named after its bundle ID.
     public static let containersRoot = "Library/Containers"
     /// Data an app shares with its extensions or sibling apps, named after an app group ("TEAMID.com.foo", "group.com.foo").

@@ -178,7 +178,7 @@ struct SpaceLensView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if lens.denied {
                 ContentUnavailableView("No access", systemImage: "lock",
-                                       description: Text("macOS does not allow MacCleaner to read this folder."))
+                                       description: Text("macOS does not allow DiskCleanerX to read this folder."))
             } else if lens.entries.isEmpty && lens.pending.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {

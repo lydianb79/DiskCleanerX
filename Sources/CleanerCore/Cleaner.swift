@@ -25,7 +25,7 @@ public struct CleanOutcome: Sendable, Identifiable {
     public var trashedBytes: Int64 = 0
     public var removedIDs: Set<String> = []
     public var failures: [Failure] = []
-    /// Items MacCleaner just moved to the Trash: (location in the Trash, size).
+    /// Items DiskCleanerX just moved to the Trash: (location in the Trash, size).
     public var trashed: [(url: URL, size: Int64)] = []
 
     public init() {}
@@ -42,7 +42,7 @@ public struct Cleaner: Sendable {
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser, exclusions: [String] = []) {
         self.home = home
         self.safety = SafetyGuard(home: home, exclusions: exclusions)
-        self.logURL = home.appendingPathComponent("Library/Logs/MacCleaner/cleanup.log")
+        self.logURL = home.appendingPathComponent("Library/Logs/DiskCleanerX/cleanup.log")
         self.history = HistoryStore(home: home)
     }
 
@@ -63,7 +63,7 @@ public struct Cleaner: Sendable {
         for (index, item) in items.enumerated() {
             defer { progress(Double(index + 1) / Double(max(items.count, 1))) }
 
-            // Tool cleanups run the tool's own command; MacCleaner deletes nothing itself.
+            // Tool cleanups run the tool's own command; DiskCleanerX deletes nothing itself.
             if let action = item.action {
                 if let why = InUsePolicy.reason(entryName: "", root: action.asRoot, running: running) {
                     refuse(item, why); continue
@@ -153,7 +153,7 @@ public struct Cleaner: Sendable {
         return String(item.url.path.dropFirst(root.count).split(separator: "/").first ?? "")
     }
 
-    /// Permanently deletes exactly the items MacCleaner just moved to the Trash – nothing else in the Trash.
+    /// Permanently deletes exactly the items DiskCleanerX just moved to the Trash – nothing else in the Trash.
     public func emptyFromTrash(_ trashed: [(url: URL, size: Int64)]) -> (freed: Int64, failures: [CleanOutcome.Failure]) {
         var freed: Int64 = 0
         var failures: [CleanOutcome.Failure] = []

@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AC0000000000000000000008"
-               BuildableName = "MacCleaner.app"
-               BlueprintName = "MacCleanerApp"
-               ReferencedContainer = "container:MacCleaner.xcodeproj">
+               BuildableName = "DiskCleanerX.app"
+               BlueprintName = "DiskCleanerX"
+               ReferencedContainer = "container:DiskCleanerX.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,9 +45,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AC0000000000000000000008"
-            BuildableName = "MacCleaner.app"
-            BlueprintName = "MacCleanerApp"
-            ReferencedContainer = "container:MacCleaner.xcodeproj">
+            BuildableName = "DiskCleanerX.app"
+            BlueprintName = "DiskCleanerX"
+            ReferencedContainer = "container:DiskCleanerX.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -62,9 +62,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AC0000000000000000000008"
-            BuildableName = "MacCleaner.app"
-            BlueprintName = "MacCleanerApp"
-            ReferencedContainer = "container:MacCleaner.xcodeproj">
+            BuildableName = "DiskCleanerX.app"
+            BlueprintName = "DiskCleanerX"
+            ReferencedContainer = "container:DiskCleanerX.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

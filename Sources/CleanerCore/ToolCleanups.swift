@@ -1,6 +1,6 @@
 import AppKit
 
-/// A cleanup performed by a developer tool's own official command – MacCleaner never deletes these files itself.
+/// A cleanup performed by a developer tool's own official command – DiskCleanerX never deletes these files itself.
 public struct ToolAction: Sendable, Hashable, Codable {
     public let id: String
     public let executable: String
